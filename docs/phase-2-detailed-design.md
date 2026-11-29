@@ -1,8 +1,8 @@
 # RepoSpec Viewer Phase 2 詳細設計書
 
-- 文書バージョン: v1.4
-- 更新日: 2026-11-27
-- ステータス: 2026-11-09の受入記録を維持。送信用Schemaの互換性修正を追加
+- 文書バージョン: v1.5
+- 更新日: 2026-11-29
+- ステータス: 過去の受入記録を維持。送信用SchemaとJSONL受信・停止処理を修正
 - 対象Phase: Phase 2「Viewer生成と保存」
 
 本文書は、[概要仕様](./README.md)、[フロントエンド仕様](./frontend-spec.md)、[バックエンド仕様](./backend-spec.md)をPhase 2の実装へ落とし込む詳細設計書である。上位仕様と本文書が矛盾する場合は、Phase 2の範囲に限り本文書を優先する。
@@ -12,6 +12,10 @@ Phase 2では、Viewer全体を1つの固定テンプレートへ当てはめな
 v1.4では、実生成で観測した`invalid_json_schema`を受け、Codexへ送るSchemaとアプリ側の検証を分離した。blockや保存JSONの形式は変えず、送信用のtagged unionを`anyOf`で表す。過去の受入記録は当時の結果として残し、今回の修正確認と区別する。
 
 実Codex・隔離PostgreSQL・安全性回帰の結果と、通常画面への適用条件は[今回の検証記録](./verification/2026-11-27-output-schema.md)に記載する。
+
+v1.5では、P2-05中に判明した64KiB超のJSONL通知によるreader停止を修正する。受信枠を上限付きで組み立て、読取異常をJobへ伝え、停止処理で元の失敗を失わない契約を14.5へ追記した。Viewerの内容や保存形式、生成上限900秒、権限policyは変更しない。
+
+大容量JSONLのFake保存、異常系、実CLI安全性回帰と通常画面への適用条件は[2026-11-29の検証記録](./verification/2026-11-29-jsonl-transport.md)を参照する。
 
 ## 1. 目的とスコープ
 
@@ -1130,6 +1134,12 @@ CLI 0.164.0はfilter後に、同梱rgのdirectoryと固定runtime markerを追�
 
 通常ログはtrace ID、Job ID、接続世代、request ID、method、送信完了時刻、応答時刻・経過時間、結果分類を記録する。`CodexTimeoutError.method`を失わず、設定確認のどの段階が止まったか分かるようにする。加えてreaderの最終受信時刻、pending件数、通知handlerの開始/終了と処理時間、process exit code、EOF、不正JSON、遅延/未知response IDを記録する。stdout readerは応答を処理し続け、通知handlerから同じreaderの応答を同期的に待つ構造にしない。
 
+stdoutのJSONL受信は`codex/jsonl.py`へ分離する。64KiB単位のreadでframeを組み立て、LFを除く1 frameは8MiBまでとする。frame間に上限を持ち越さず、分割UTF8とCRLF、同じreadに複数frameが入る場合も扱う。改行が来ない入力も8MiBを超えた時点で止める。上限はアプリ定数とし、無制限readや任意の環境設定で迂回しない。ViewerDocumentの1MiB上限は独立して維持する。
+
+frame超過、未完frameのEOF、不正UTF8、stdout/stderrの読取例外は、reader Taskだけが失敗したまま残らないよう捕捉する。接続を無効化して世代・検査を失効させ、pending RPCと進行中のChat/Generationへ`CODEX_UNAVAILABLE`相当の切断を通知する。通常の生成timeoutまで待たず、読取異常として失敗させる。旧processの通知で新しい接続を失効させない。
+
+stderrは改行を待たず64KiBずつ破棄し、ログには受信byte数と接続世代だけを記録する。読取異常のログも`frame_too_large / incomplete_frame / stdout_read_failed / stdout_eof / stderr_read_failed`等の固定分類だけとし、受信本文や例外messageを含めない。
+
 configは安全関連のfield名と判定結果、layerの種別・version、Profile名、一致/不一致、件数だけを記録する。絶対pathは`repository / sibling / outside / codex_home`等の役割へ置換する。token、auth response、prompt、command本文、設定全文、Plugin/MCPのURL・header・env、stderr全文を出さない。stderrは許可したerror分類・targetと時刻に正規化し、正規表現によるtoken置換だけに依存しない。
 
 `plugin/list`を追加調査するときは生成と切り離した診断モードで次の順に行う。診断の失敗・成功は採用方式のgateへ代入しない。
@@ -1143,6 +1153,10 @@ configは安全関連のfield名と判定結果、layerの種別・version、Pro
 request timeoutは既存の`CODEX_REQUEST_TIMEOUT_SECONDS`を使用する。scriptの`--timeout 120`は上限指定であり解決策ではない。設定確認中のtimeout・不正応答・安全設定不整合は`CODEX_SANDBOX_UNSUPPORTED`、接続前の停止・EOFは`CODEX_UNAVAILABLE`とし、Turnを送信しない。Thread作成中のtimeoutは作成有無が不明なため、新Threadを重ねて開始せず接続を破棄して再初期化する。
 
 Turn中のJob timeoutは`turn/interrupt`を期限付きで送り、完了を確認できなければ共有processを終了して再起動する。共有processを終了した場合は同じ接続の他Job/Chatにも切断を通知する。接続断・拒否イベント・不整合を検知したJobは出力を保存せずterminal化し、修正Turnで迂回しない。再起動で接続世代を更新し、baselineとThread検査をやり直す。古い`_security`、Thread ID、遅延応答を再利用せず、Jobは自動再開しない。
+
+process停止は排他して実行し、通常readerをcancel・回収してから、残ったstdout/stderrを64KiBずつ破棄する。所有groupのTERM→KILL、pipe EOF、親process終了をそれぞれ期限付きで確認する。readerが既に失敗していてもEOFを無期限に待たない。停止中に再度cancelされても後始末を完了させてから返す。停止未確認の場合は、その接続からの自動再接続・新しい子process起動を止める。
+
+Generationの中止・timeout・安全性違反の後始末で例外が出ても、元の失敗codeを一般的な`GENERATION_FAILED`へ置き換えない。停止未確認は安全な分類とJob/trace IDを記録し、元のcodeに固定の停止未確認説明を添え、retryable falseで保存する。利用者の中止でも停止を確認できない場合はcancelledにせず、`CODEX_UNAVAILABLE / retryable:false`とする。接続失敗のJobもtransportの後始末を待つ。本文・HTMLは保存しない。
 
 正常終了またはTurn前の検査失敗で不要になったephemeral Threadには、同versionに存在する`thread/unsubscribe`を期限付きで送る。Thread作成・実行状態が不明な場合はunsubscribeだけで停止済みと判断せず、process終了で確定させる。
 
@@ -1380,6 +1394,8 @@ Generation Jobが`queued`の間もactiveとして扱う。Syncはactive Jobが�
 
 利用者向けerrorには、Codexの生output、prompt全文、絶対path、stack trace、Git stderrを含めない。
 
+上表のretryableは通常の停止確認ができた場合の値である。停止未確認時は元のcodeを保持したままfalseとし、同条件再試行を出さずBackendの再起動・状態確認を案内する。
+
 受付前はflag無効、接続不可、接続できるが安全設定未確認の順に分類する。設定確認APIのtimeoutは安全性確認失敗であり、一覧の空扱いや無条件の`CODEX_TIMEOUT`再試行へ変換しない。Job作成後の同種失敗は非同期errorへ記録する。表示は16.2、診断ログは14.5に従う。
 
 ## 19. 設定
@@ -1407,6 +1423,7 @@ Generation Jobが`queued`の間もactiveとして扱う。Syncはactive Jobが�
 - 実送信用Schemaの全階層に`oneOf/discriminator`がなく、12種の相異なる必須type、全field必須、追加field拒否、root object、既存の制約を保持すること
 - 送信用Schema生成が通常のPydantic検証Schemaを変更しないこと
 - `invalid_json_schema`の安全な分類と、未知・欠落したerrorの一般失敗への対応
+- JSONLのUTF8分割、CRLF、複数frame、frame単位の境界値、改行なし上限超過、未完EOF
 - 未知のblock typeと追加fieldの拒否
 - Section、block、node、SourceReference IDの重複
 - 壊れたedge、table column、source参照ID
@@ -1434,6 +1451,10 @@ Generation Jobが`queued`の間もactiveとして扱う。Syncはactive Jobが�
 - fake app-serverでの起動override、対象cwd付き設定取得、Thread config・Profile/root・feature/MCP全page照合、追加権限要求拒否
 - 設定変更、Thread応答欠落、Plugin inventoryに頼らないfail closed、再接続後の検査失効
 - request timeoutとJob timeoutの分類、interrupt失敗時のprocess終了、古い応答の無視
+- 64KiB/1MiB超の合法なRPC応答・通知と長いstderrを受信し、後続RPCも処理できること
+- 大きなJSONLを使う実client＋Fake processで、Viewer保存・Job状態のREST再取得まで完了すること
+- transport異常時のpending RPC/Turn失敗、reader例外回収、所有process停止後の再初期化、停止未確認時の再接続抑止
+- 読取Task停止後のpipe破棄、timeoutとcleanup失敗が重なっても元code・非保存・非retryableを維持すること
 - JSON delta蓄積、schema修正1回、2回目失敗
 - Generation成功時のViewer、Job、Git ref確定
 - Codex失敗、timeout、切断、中止、process再起動回復
@@ -1541,7 +1562,7 @@ PR #24の生成・検証・保存パイプラインを維持し、次の安全�
 
 ## 23. Phase 3への引き継ぎ
 
-Phase 3の具体化は[Phase 3詳細設計v1.2](./phase-3-detailed-design.md)を参照する。同設計では版ごとのConversationへcontextをコピーし、Q&Aの調査先を固定Commitのsnapshotとする。履歴が参照する既存のViewer revision refを保持し、15.2の旧ref削除条件と起動時reconcileの保持対象を拡張する。Conversation専用refは作らない。Source APIは保存済み参照IDから取得し、Viewer所有のQ&A履歴はDB cascade削除とする。これらはPhase 3の計画であり、Phase 2完了時点の動作へ遡って適用しない。
+Phase 3の具体化は[Phase 3詳細設計v1.3](./phase-3-detailed-design.md)を参照する。同設計では版ごとのConversationへcontextをコピーし、Q&Aの調査先を固定Commitのsnapshotとする。履歴が参照する既存のViewer revision refを保持し、15.2の旧ref削除条件と起動時reconcileの保持対象を拡張する。Conversation専用refは作らない。Source APIは保存済み参照IDから取得し、Viewer所有のQ&A履歴はDB cascade削除とする。これらはPhase 3の計画であり、Phase 2完了時点の動作へ遡って適用しない。
 
 Phase 3は`Viewer.content_json`と`commit_sha`をQ&Aのcontextとして使用する。Source Code APIはViewer用Git refが保持するCommitからblobを取得し、working treeの現在値へ依存しない。
 

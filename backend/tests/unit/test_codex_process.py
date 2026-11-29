@@ -85,6 +85,28 @@ async def test_cli_output_and_start_failure(tmp_path):
     assert_gone(int((tmp_path / "child.pid").read_text()))
 
 
+async def test_close_process_drains_after_a_line_reader_has_failed():
+    from backend.app.codex.process import close_process
+
+    process = await asyncio.create_subprocess_exec(
+        sys.executable,
+        "-c",
+        "import sys,time; sys.stdout.write('x'*300000); sys.stdout.flush(); "
+        "sys.stderr.write('y'*300000); sys.stderr.flush(); time.sleep(30)",
+        start_new_session=True,
+        stdout=asyncio.subprocess.PIPE,
+        stderr=asyncio.subprocess.PIPE,
+    )
+    try:
+        with pytest.raises(ValueError, match="limit"):
+            await asyncio.wait_for(process.stdout.readline(), 2)
+    finally:
+        details = await close_process(process)
+    assert details["status"] == "passed"
+    assert details["pipes_eof"] is True
+    assert_gone(process.pid)
+
+
 @pytest.mark.asyncio
 async def test_unconfirmed_group_is_failure_not_success(monkeypatch, tmp_path):
     monkeypatch.setattr("backend.app.codex.process.group_exists", lambda pgid: True)

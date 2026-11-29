@@ -1,7 +1,7 @@
 # Phase 3 詳細設計書: Viewer内Q&AとSource Code Viewer
 
-- 文書バージョン: v1.2
-- 更新日: 2026-11-27
+- 文書バージョン: v1.3
+- 更新日: 2026-11-29
 - ステータス: 設計済み。Phase 3の実装・実Codex検証は未実施
 - 実装基準: Phase 2完了記録を含むmain `ae4102b`
 
@@ -10,6 +10,8 @@
 v1.1では、既存のViewer版別refの再利用、参照IDによるSource取得、短いGit保護用lock、右ペイン/タブの2方式、履歴のDB cascade削除へ簡素化した。固定Commit、安全設定、版別履歴、二重送信防止と中止の要件は維持する。
 
 v1.2では、Phase 2で判明した送信用Schemaの互換性とエラー分類を引き継ぐ。共通の送信用Schema生成とSchema拒否の非再試行分類を利用する。データモデル、版別履歴、snapshot、Source API、画面構成と実装順序は変更しない。
+
+v1.3では共通clientの大容量JSONL受信・読取異常・停止確認をPhase 2から引き継ぐ。QaAnswerの形式や途中本文decoder、履歴、snapshot、Source API、画面構成は変更しない。
 
 ## 1. 目的と範囲
 
@@ -268,6 +270,8 @@ snapshot上限はテキスト総量128MiB、20,000 file、準備60秒を既定�
 ### 8.2 Threadとprompt
 
 Auth/Chat/Generationと同じstdio App Serverを使い、固定CLI `0.164.0`と既存起動policyを維持する。`GenerationPreflight`の検査本体を共通化し、Q&A Turn UUID・snapshot cwdで呼べるようにする。起動policyを緩めず、Q&A用途のdeveloper instructionsだけをアプリ定数で追加する。
+
+共通clientはJSONLを64KiBずつ読み、1 frameを最大8MiBとして組み立てる。この受信枠と、7.2の回答raw buffer上限128KiBは別に適用する。読取異常は接続失敗として扱い、失敗readerだけを残して回答完了を待ち続けない。停止未確認では元の失敗codeを保持してretryable falseとし、確定回答を保存しない。停止確認前にsnapshotを削除せず、新processで処理を自動再開しない。
 
 `thread/start`は`ephemeral:true / approvalPolicy:never`、Turn固有Permission Profileでsnapshot rootだけをread可とし、networkを無効にする。管理Repository、他snapshot、DB、ユーザーhome、一時領域外のsentinelを読めないことを検査する。`:minimal`等の必要な実行環境はPhase 2と同じ条件で扱う。config/requirements、Thread応答、runtime全page、接続世代・security epochの検査を毎Turnと保存前に行う。
 

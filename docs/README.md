@@ -1,7 +1,7 @@
 # RepoSpec Viewer 概要仕様
 
-- 文書バージョン: v0.12
-- 更新日: 2026-11-27
+- 文書バージョン: v0.13
+- 更新日: 2026-11-29
 - ステータス: 初期設計
 
 本文書は、システム境界、主要責務、実装順序を確定するための大枠仕様である。画面の視覚デザイン、全APIの厳密なDTO、DBのDDL、Codexへ渡す完成プロンプトは、対応フェーズの開始時に詳細化する。
@@ -101,6 +101,8 @@ Phase 2の生成・検証・保存はPR #24でmainへマージ済みである。
 
 2026-11-27には、実生成で送信用Schemaの`oneOf`が拒否される問題を修正した。送信時にだけ`anyOf`を使い、受信後の検証は維持する。Schema拒否は専用の非再試行エラーとして表示・記録する。隔離PostgreSQLでの実生成・保存と安全性9gateを確認し、通常画面への適用後確認は分けて扱う。[修正と検証の記録](./verification/2026-11-27-output-schema.md)を参照する。
 
+2026-11-29には、64KiB超のCodex通知でreaderだけが停止する不具合を修正した。JSONLの上限付き受信、読取異常時の切断伝播、pipeの破棄と停止確認、元の失敗codeの保持を追加した。[大容量JSONLの検証記録](./verification/2026-11-29-jsonl-transport.md)に、Fakeでの大容量生成保存と実CLIの安全性回帰を分けて記載する。
+
 ### Phase 3: Viewer内Q&A
 
 - Viewer右ペインでの質問
@@ -109,7 +111,7 @@ Phase 2の生成・検証・保存はPR #24でmainへマージ済みである。
 - 参照ファイル・行範囲の表示
 - Source Code Viewer
 
-[Phase 3詳細設計v1.2](./phase-3-detailed-design.md)に、版別Conversation、固定Commitのsnapshot、参照IDによるSource取得、右ペイン/タブの2方式とDB cascade削除を定義した。Phase 2の送信用Schema修正に伴い、共通のSchema生成と拒否時の失敗分類を追記した。データモデルや画面構成への変更はない。Phase 3の実装と実Codex検証は未実施である。
+[Phase 3詳細設計v1.3](./phase-3-detailed-design.md)に、版別Conversation、固定Commitのsnapshot、参照IDによるSource取得、右ペイン/タブの2方式とDB cascade削除を定義した。Phase 2と共通のSchema生成、JSONL受信・停止確認、失敗分類を引き継ぐ。データモデルや画面構成への変更はない。Phase 3の実装と実Codex検証は未実施である。
 
 ### Phase 4: 品質と運用
 

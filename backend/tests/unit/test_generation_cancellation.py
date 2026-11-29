@@ -82,3 +82,37 @@ async def test_cancel_does_not_hide_unexpected_tool_or_unconfirmed_stop():
     codex.request.assert_awaited_once()
     codex.discard_connection.assert_awaited_once()
     runner.store.is_cancel_requested.assert_not_awaited()
+
+
+async def test_cancel_with_unconfirmed_stop_is_failed_not_cancelled(tmp_path, caplog):
+    from backend.app.codex.process import ProcessCleanupError
+    from backend.app.settings import Settings
+
+    job_id = uuid4()
+    store = SimpleNamespace(
+        set_running=AsyncMock(return_value=True),
+        require_utf8=AsyncMock(),
+        get_job=AsyncMock(return_value=SimpleNamespace(commit_sha="fixture", status="running")),
+        mark_terminal=AsyncMock(return_value=True),
+    )
+    codex = SimpleNamespace(add_notification_handler=lambda handler: None)
+    runner = GenerationRunner(
+        codex,
+        store,
+        Settings(database_url="sqlite+aiosqlite:///:memory:", test_chat_workspace=tmp_path),
+    )
+    runner.refs = SimpleNamespace(
+        resolve=AsyncMock(return_value="fixture"), create=AsyncMock(), delete=AsyncMock()
+    )
+    runner._generate = AsyncMock(side_effect=asyncio.CancelledError())
+    runner._stop_job = AsyncMock(side_effect=ProcessCleanupError({"status": "failed"}))
+    with pytest.raises(asyncio.CancelledError):
+        await runner.execute(job_id, tmp_path, "https://github.com/example/repo")
+    terminal = store.mark_terminal.call_args
+    assert terminal.args[1] == "failed"
+    assert terminal.kwargs["error_code"] == "CODEX_UNAVAILABLE"
+    assert terminal.kwargs["retryable"] is False
+    events = await runner.event_buffer(job_id).wait_after(0, 0)
+    assert "job.failed" in [event.event_type for event in events]
+    assert "job.cancelled" not in [event.event_type for event in events]
+    assert "classification=ProcessCleanupError" in caplog.text

@@ -1,6 +1,6 @@
 # Phase 2 手動テストガイド
 
-- 更新日: 2026-11-27
+- 更新日: 2026-11-29
 - 対象: RepoSpec Viewer Phase 2「Viewer生成と保存」
 - 想定環境: macOS、Python 3.12以上、Node.js 24、UTF8のPostgreSQL、Codex CLI 0.164.0
 - 照合元: [Phase 2詳細設計](./phase-2-detailed-design.md)、現行のBackend / Frontend実装、[最終受入記録](./verification/2026-11-09-phase-2-acceptance.md)
@@ -284,6 +284,10 @@ Phase 2の参照表示には「Source Code ViewerはPhase 3で追加します。
 4. Job詳細の再取得後に状態が表示され、完了したらViewerを開けることを確認します。
 
 期待結果: 画面移動・SSE切断だけでJobは中止されません。完了をRESTで確認した場合も「Viewerを開く」で移動できます。SSEの過去イベントや検証済みパス一覧が、すべて復元されることまでは要求しません。
+
+長めのViewerでも同じ操作を確認してください。本文を含むCodex通知が64KiBを超えても読取処理が停止せず、完了状態と保存内容を取得できることが確認点です。生成内容の大きさはモデル次第なので、大容量通知の確実な再現はFake processの結合テストでも確認します。JSON-RPC受信frameの上限8MiBと、保存するViewerDocumentの上限1MiBは別の制限です。
+
+失敗した場合はJob ID、開始・終了日時、code、現在phaseを控えてください。`Codex transport failed ... classification=...`と、同じ時刻のJobのログを照合します。読取異常では接続失敗を表示し、通常の15分timeoutまで生成中のまま待ち続けません。停止未確認の説明がある場合は再試行せず、Backendを再起動して状態を確認してください。ログ全文や生成本文の共有は不要です。
 
 ### P2-06: 再生成の成功
 

@@ -10,8 +10,9 @@ from pathlib import Path
 from typing import Any
 
 from backend.app.codex.contract import cli_output, verify_contract
+from backend.app.codex.jsonl import MAX_FRAME_BYTES, READ_CHUNK_BYTES, JsonlFrameError, read_jsonl
 from backend.app.codex.policy import startup_arguments
-from backend.app.codex.process import close_process
+from backend.app.codex.process import ProcessCleanupError, close_process
 from backend.app.settings import Settings
 
 logger = logging.getLogger(__name__)
@@ -52,6 +53,9 @@ class CodexAppServer:
         self._request_id = 0
         self._write_lock = asyncio.Lock()
         self._lifecycle_lock = asyncio.Lock()
+        self._close_lock = asyncio.Lock()
+        self._retire_task: asyncio.Task[None] | None = None
+        self._cleanup_failure: dict | None = None
         self._stopping = False
         self._connected = False
         self._last_error: str | None = None
@@ -92,9 +96,7 @@ class CodexAppServer:
         cleanup_error = None
         if process:
             try:
-                await close_process(process)
-                if self._process is process:
-                    self._process = None
+                await self._close_transport(process)
             except Exception as exc:
                 cleanup_error = exc
         for task in (self._reader_task, self._stderr_task, self._supervisor_task):
@@ -108,6 +110,8 @@ class CodexAppServer:
             ),
             return_exceptions=True,
         )
+        if self._retire_task:
+            await self._retire_task
         await self._handle_disconnect("Codex App Server stopped")
         for task in tuple(self._notification_tasks):
             task.cancel()
@@ -173,15 +177,17 @@ class CodexAppServer:
         async with self._lifecycle_lock:
             if self.connected:
                 return
-            if self._process and self._process.returncode is None:
-                return
+            if self._cleanup_failure is not None:
+                raise ProcessCleanupError(self._cleanup_failure)
+            if self._process:
+                await self._close_transport(self._process)
             await cli_output(
                 self._config.codex_executable,
                 startup_arguments(validation=True),
                 PROCESS_CWD,
                 self._config.codex_request_timeout_seconds,
             )
-            self._process = await asyncio.create_subprocess_exec(
+            process = await asyncio.create_subprocess_exec(
                 self._config.codex_executable,
                 *startup_arguments(),
                 cwd=PROCESS_CWD,
@@ -190,6 +196,8 @@ class CodexAppServer:
                 stdout=asyncio.subprocess.PIPE,
                 stderr=asyncio.subprocess.PIPE,
             )
+            self._process = process
+            self._retire_task = None
             self._reader_task = asyncio.create_task(self._read_stdout(), name="codex-stdout")
             self._stderr_task = asyncio.create_task(self._read_stderr(), name="codex-stderr")
             try:
@@ -205,10 +213,15 @@ class CodexAppServer:
                     },
                 )
                 await self.notify("initialized")
+                if (
+                    self._process is not process
+                    or process.returncode is not None
+                    or self._reader_task.done()
+                    or self._retire_task is not None
+                ):
+                    raise CodexConnectionError("Codex initialization connection lost")
             except Exception:
-                process = self._process
-                if process:
-                    await close_process(process)
+                await self._close_transport(process)
                 raise
             self.generation += 1
             self.security_epoch += 1
@@ -225,7 +238,8 @@ class CodexAppServer:
                 await process.wait()
                 if self._stopping:
                     break
-                await self._handle_disconnect("Codex App Server exited unexpectedly")
+                if process is self._process:
+                    await self._handle_disconnect("Codex App Server exited unexpectedly")
             await asyncio.sleep(self._config.codex_restart_delay_seconds)
             if self._stopping:
                 break
@@ -239,7 +253,18 @@ class CodexAppServer:
         process = self._process
         if not process or not process.stdout:
             return
-        while line := await process.stdout.readline():
+        try:
+            await self._consume_stdout(process)
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:
+            reason = str(exc) if isinstance(exc, JsonlFrameError) else "stdout_read_failed"
+            await self._transport_failed(process, reason)
+        else:
+            await self._transport_failed(process, "stdout_eof")
+
+    async def _consume_stdout(self, process: asyncio.subprocess.Process) -> None:
+        async for line in read_jsonl(process.stdout, MAX_FRAME_BYTES):
             self.last_received_at = time.monotonic()
             try:
                 message = json.loads(line)
@@ -271,16 +296,73 @@ class CodexAppServer:
                 if method in {"account/updated", "account/login/completed"}:
                     self.security_epoch += 1
                 self._queue_notification(method, params if isinstance(params, dict) else {})
-        if process is self._process and not self._stopping:
-            await self._handle_disconnect("Codex App Server closed its output stream")
 
     async def _read_stderr(self) -> None:
         process = self._process
         if not process or not process.stderr:
             return
-        while line := await process.stderr.readline():
-            # Never log raw stderr: it can contain arbitrary config, URLs or credentials.
-            logger.debug("Codex stderr received bytes=%s generation=%s", len(line), self.generation)
+        try:
+            while chunk := await process.stderr.read(READ_CHUNK_BYTES):
+                logger.debug(
+                    "Codex stderr received bytes=%s generation=%s", len(chunk), self.generation
+                )
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            await self._transport_failed(process, "stderr_read_failed")
+
+    async def _transport_failed(self, process: asyncio.subprocess.Process, reason: str) -> None:
+        if process is not self._process or self._stopping:
+            return
+        logger.warning(
+            "Codex transport failed generation=%s classification=%s trace_id=%s",
+            self.generation,
+            reason,
+            rpc_trace_id.get(),
+        )
+        await self._handle_disconnect("Codex transport failed")
+
+        async def retire() -> None:
+            try:
+                await self._close_transport(process)
+            except Exception:
+                logger.error("Codex transport cleanup unconfirmed generation=%s", self.generation)
+
+        if self._retire_task is None or self._retire_task.done():
+            self._retire_task = asyncio.create_task(retire(), name="codex-retire")
+
+    async def _close_transport(self, process: asyncio.subprocess.Process) -> None:
+        async with self._close_lock:
+            if process is not self._process:
+                return
+
+            async def cleanup() -> None:
+                readers = [task for task in (self._reader_task, self._stderr_task) if task]
+                for task in readers:
+                    task.cancel()
+                await asyncio.gather(*readers, return_exceptions=True)
+                await close_process(process)
+                if process is self._process:
+                    self._process = None
+                self._cleanup_failure = None
+
+            task = asyncio.create_task(cleanup(), name="codex-transport-cleanup")
+            cancelled = False
+            while True:
+                try:
+                    await asyncio.shield(task)
+                    break
+                except asyncio.CancelledError:
+                    if task.cancelled():
+                        self._cleanup_failure = {"status": "failed"}
+                        raise
+                    cancelled = True
+                except Exception as exc:
+                    self._cleanup_failure = getattr(exc, "cleanup", {"status": "failed"})
+                    self._last_error = "process_cleanup_unconfirmed"
+                    raise
+            if cancelled:
+                raise asyncio.CancelledError
 
     async def _handle_server_request(self, message: dict[str, Any]) -> None:
         self.rejection_count += 1
@@ -370,9 +452,13 @@ class CodexAppServer:
         process = self._process
         await self._handle_disconnect("Codex connection discarded")
         if process:
-            await close_process(process)
-            if self._process is process:
-                self._process = None
+            await self._close_transport(process)
+
+    async def wait_transport_cleanup(self) -> None:
+        if self._retire_task:
+            await asyncio.shield(self._retire_task)
+        if self._cleanup_failure is not None:
+            raise ProcessCleanupError(self._cleanup_failure)
 
     def _queue_notification(self, method: str, params: dict[str, Any]) -> None:
         generation = self.generation
