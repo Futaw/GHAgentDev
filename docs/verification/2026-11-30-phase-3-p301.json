@@ -1,0 +1,46 @@
+{
+  "base_main": "5b980e5",
+  "scope": "P3-01 persistence/admission contracts only",
+  "backend": {
+    "passed": 297,
+    "skipped": 1,
+    "skip": "real PostgreSQL concurrency requires explicit disposable DB"
+  },
+  "postgresql": {
+    "version": "17.0",
+    "encoding": "UTF8",
+    "transport": "disposable Unix socket only; no TCP listener",
+    "passed": 27,
+    "migration": "fresh and Phase 2 upgrade/downgrade; Viewer preserved; metadata diff empty",
+    "concurrency": "independent connections; same-key replay; one active Turn"
+  },
+  "frontend": {
+    "passed": 34,
+    "lint": "passed",
+    "build": "passed; existing Zod annotation warnings"
+  },
+  "checks": {
+    "ruff_check": "passed",
+    "ruff_format": "passed",
+    "postgresql_offline_sql": "passed"
+  },
+  "cleanup": {
+    "dedicated_postgres_pid_absent": true,
+    "dedicated_cluster_and_socket_removed": true
+  },
+  "unchanged": [
+    "normal DB",
+    "normal Backend",
+    "existing Viewers",
+    ".env",
+    "authentication configuration",
+    "CLI"
+  ],
+  "not_run": [
+    "real Codex CLI/Turn",
+    "real Q&A/SSE/UI",
+    "Source/ref retention/cross-feature exclusion",
+    "snapshot residual recovery"
+  ],
+  "qa_enabled_in_application": false
+}

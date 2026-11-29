@@ -1,7 +1,7 @@
 # RepoSpec Viewer フロントエンド仕様
 
 - 文書バージョン: v0.11
-- 更新日: 2026-11-27
+- 更新日: 2026-11-30
 - 対象: React + TypeScript + Vite
 - ステータス: 概要設計
 
@@ -282,7 +282,7 @@ Viewerのblock種類、配置規則、ThemeとDensityの責務は[Phase 2 詳細
 - 回答中もViewer本文のスクロールと閲覧を妨げない
 - 新しいRepository Commitが存在する場合は、質問対象がViewer Commitであることを明示する
 
-幅1,280px以上は右ペイン、それ未満は文書/質問タブの2方式を使う。Tablet専用Drawerは追加しない。入力にはPhase 0と同じIME送信抑止を適用する。詳細な状態、Query key、API、SSE、中止・再試行は[Phase 3詳細設計](./phase-3-detailed-design.md)に定める。Phase 3の実装は未実施である。
+幅1,280px以上は右ペイン、それ未満は文書/質問タブの2方式を使う。Tablet専用Drawerは追加しない。入力にはPhase 0と同じIME送信抑止を適用する。詳細な状態、Query key、API、SSE、中止・再試行は[Phase 3詳細設計](./phase-3-detailed-design.md)に定める。Phase 3の画面実装は未実施である。P3-01ではBackendの永続化・履歴RESTと受付契約を追加したが、新規Q&Aは無効のままとする。
 
 ### 7.2 Source Code Viewer
 

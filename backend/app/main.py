@@ -12,6 +12,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from sqlalchemy.exc import SQLAlchemyError
 
+from backend.app.api.conversation_routes import router as conversation_router
 from backend.app.api.repository_routes import router as repository_router
 from backend.app.api.routes import router
 from backend.app.api.viewer_routes import router as viewer_router
@@ -24,6 +25,9 @@ from backend.app.codex import (
     CodexTimeoutError,
 )
 from backend.app.codex.client import rpc_trace_id
+from backend.app.conversations.errors import QaError
+from backend.app.conversations.service import ConversationService
+from backend.app.conversations.store import ConversationStore
 from backend.app.db import Database
 from backend.app.generation.runner import GenerationRunner
 from backend.app.generation.security import GenerationSecurityError
@@ -87,6 +91,9 @@ def create_app(config: Settings | None = None, codex: CodexAppServer | None = No
         generation_runner,
         app_settings,
     )
+    conversation_store = ConversationStore(database.sessions)
+    # No execution adapter until P3-02/03: even QA_ENABLED=true cannot enqueue work.
+    conversation_service = ConversationService(conversation_store, operation_runner, app_settings)
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
@@ -99,11 +106,13 @@ def create_app(config: Settings | None = None, codex: CodexAppServer | None = No
         app.state.repository_service = repository_service
         app.state.generation_store = generation_store
         app.state.generation_service = generation_service
+        app.state.conversation_service = conversation_service
         workspace.prepare()
         await codex_client.start()
         try:
             await repository_service.recover_interrupted()
             await generation_service.recover_interrupted()
+            await conversation_store.recover_interrupted()
             await generation_service.reconcile_refs()
             try:
                 await generation_store.cleanup_terminal(app_settings.generation_job_retention_days)
@@ -133,6 +142,11 @@ def create_app(config: Settings | None = None, codex: CodexAppServer | None = No
     app.include_router(router)
     app.include_router(repository_router)
     app.include_router(viewer_router)
+    app.include_router(conversation_router)
+
+    @app.exception_handler(QaError)
+    async def qa_error_handler(request: Request, exc: QaError) -> JSONResponse:
+        return _problem(request, exc.status, exc.code, exc.detail, exc.code, exc.retryable)
 
     @app.middleware("http")
     async def security_headers(request: Request, call_next):  # type: ignore[no-untyped-def]

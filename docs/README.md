@@ -1,7 +1,7 @@
 # RepoSpec Viewer 概要仕様
 
 - 文書バージョン: v0.13
-- 更新日: 2026-11-29
+- 更新日: 2026-11-30
 - ステータス: 初期設計
 
 本文書は、システム境界、主要責務、実装順序を確定するための大枠仕様である。画面の視覚デザイン、全APIの厳密なDTO、DBのDDL、Codexへ渡す完成プロンプトは、対応フェーズの開始時に詳細化する。
@@ -111,7 +111,7 @@ Phase 2の生成・検証・保存はPR #24でmainへマージ済みである。
 - 参照ファイル・行範囲の表示
 - Source Code Viewer
 
-[Phase 3詳細設計v1.3](./phase-3-detailed-design.md)に、版別Conversation、固定Commitのsnapshot、参照IDによるSource取得、右ペイン/タブの2方式とDB cascade削除を定義した。Phase 2と共通のSchema生成、JSONL受信・停止確認、失敗分類を引き継ぐ。データモデルや画面構成への変更はない。[P3-00の方式検証](./verification/2026-11-29-phase-3-p300.md)では、固定Commit snapshot、QaAnswerの実Turn受理、本文の逐次抽出とsnapshot cwdの安全検査を確認した。通常アプリのQ&A実装・有効化は行っておらず、Phase 3全体は未完了である。
+[Phase 3詳細設計v1.3](./phase-3-detailed-design.md)に、版別Conversation、固定Commitのsnapshot、参照IDによるSource取得、右ペイン/タブの2方式とDB cascade削除を定義した。Phase 2と共通のSchema生成、JSONL受信・停止確認、失敗分類を引き継ぐ。データモデルや画面構成への変更はない。[P3-00の方式検証](./verification/2026-11-29-phase-3-p300.md)では、固定Commit snapshot、QaAnswerの実Turn受理、本文の逐次抽出とsnapshot cwdの安全検査を確認した。続く[P3-01](./verification/2026-11-30-phase-3-p301.md)で3テーブル、履歴RESTと受付・中止・再試行の内部契約を追加した。実行処理は未接続で新規Q&Aは無効のまま。Phase 3全体は未完了である。
 
 ### Phase 4: 品質と運用
 
