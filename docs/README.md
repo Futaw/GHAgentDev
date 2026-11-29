@@ -111,7 +111,7 @@ Phase 2の生成・検証・保存はPR #24でmainへマージ済みである。
 - 参照ファイル・行範囲の表示
 - Source Code Viewer
 
-[Phase 3詳細設計v1.3](./phase-3-detailed-design.md)に、版別Conversation、固定Commitのsnapshot、参照IDによるSource取得、右ペイン/タブの2方式とDB cascade削除を定義した。Phase 2と共通のSchema生成、JSONL受信・停止確認、失敗分類を引き継ぐ。データモデルや画面構成への変更はない。Phase 3の実装と実Codex検証は未実施である。
+[Phase 3詳細設計v1.3](./phase-3-detailed-design.md)に、版別Conversation、固定Commitのsnapshot、参照IDによるSource取得、右ペイン/タブの2方式とDB cascade削除を定義した。Phase 2と共通のSchema生成、JSONL受信・停止確認、失敗分類を引き継ぐ。データモデルや画面構成への変更はない。[P3-00の方式検証](./verification/2026-11-29-phase-3-p300.md)では、固定Commit snapshot、QaAnswerの実Turn受理、本文の逐次抽出とsnapshot cwdの安全検査を確認した。通常アプリのQ&A実装・有効化は行っておらず、Phase 3全体は未完了である。
 
 ### Phase 4: 品質と運用
 
