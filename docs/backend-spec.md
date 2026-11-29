@@ -1,7 +1,7 @@
 # RepoSpec Viewer バックエンド仕様
 
-- 文書バージョン: v0.12
-- 更新日: 2026-11-27
+- 文書バージョン: v0.13
+- 更新日: 2026-11-29
 - 対象: Python + FastAPI + PostgreSQL + Codex App Server
 - ステータス: 概要設計
 
@@ -49,6 +49,10 @@ RouteからCodexやGitのコマンドを直接実行しない。入出力の正�
 ### 3.1 Transport
 
 Phase 0はFastAPIと同一ホストで`codex app-server`を子プロセス起動し、既定のstdio transportを使う。メッセージは1行1 JSONのJSONLとする。
+
+stdoutは64KiBずつ読み、LFを除く1 frameを最大8MiBとして組み立てる。既定の`readline()`上限へ依存せず、分割UTF8、複数frame、長いJSON文字列を扱う。これはJSON-RPCの受信枠であり、ViewerDocumentの1MiB上限は引き上げない。stderrも改行を待たず64KiBずつ読み、本文を保持・ログ出力しない。
+
+frame上限超過、途中EOF、不正UTF8、入出力例外では接続を無効化し、pending RPCと実行中Turnへ切断を通知する。旧readerを止め、残ったpipeを固定長で破棄しながら所有process groupの停止・EOFを確認してから再初期化する。停止確認に失敗した場合は自動再接続を止める。Generationは後始末を待ち、元の失敗codeを保持する。停止未確認時はretryable falseとし、安全な分類だけをログへ残す。
 
 WebSocket transportはApp Serverを別ホスト化する将来候補だが、現時点の公式仕様で実験的とされているため、MVPの既定にはしない。
 

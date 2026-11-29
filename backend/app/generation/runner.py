@@ -76,6 +76,7 @@ class GenerationRunner:
         self.captures: dict[str, TurnCapture] = {}
         self.tasks: dict[UUID, asyncio.Task[None]] = {}
         self.inspections: dict[UUID, GenerationPreflight] = {}
+        self.cleanup_failures: set[UUID] = set()
         codex.add_notification_handler(self._handle_notification)
 
     def event_buffer(self, job_id: UUID) -> EventBuffer:
@@ -224,12 +225,16 @@ class GenerationRunner:
                 "job.completed", {"job_id": str(job_id), "viewer_id": str(viewer_id)}
             )
         except asyncio.CancelledError:
-            await self._stop_job(job_id)
-            await self.store.mark_terminal(job_id, GenerationStatus.CANCELLED)
-            await events.publish("job.cancelled", {"job_id": str(job_id)})
+            if await self._stop_job_safely(job_id):
+                await self.store.mark_terminal(job_id, GenerationStatus.CANCELLED)
+                await events.publish("job.cancelled", {"job_id": str(job_id)})
+            else:
+                await self._fail(
+                    job_id, "CODEX_UNAVAILABLE", "Codexの中止を確認できませんでした。", False
+                )
             raise
         except (TimeoutError, CodexTimeoutError):
-            await self._stop_job(job_id)
+            await self._stop_job_safely(job_id)
             await self._fail(job_id, "CODEX_TIMEOUT", "Viewer生成がタイムアウトしました。", True)
         except GenerationDatabaseEncodingError:
             await self._fail(
@@ -245,7 +250,7 @@ class GenerationRunner:
                 job_id,
                 str(exc),
             )
-            await self._stop_job(job_id)
+            await self._stop_job_safely(job_id)
             await self._fail(
                 job_id,
                 "CODEX_SANDBOX_UNSUPPORTED",
@@ -253,8 +258,11 @@ class GenerationRunner:
                 False,
             )
         except CodexConnectionError:
+            await self._stop_job_safely(job_id)
             await self._fail(job_id, "CODEX_UNAVAILABLE", "Codexとの接続が切断されました。", True)
         except GenerationRunError as exc:
+            if exc.code == "CODEX_UNAVAILABLE":
+                await self._stop_job_safely(job_id)
             await self._fail(job_id, exc.code, str(exc), exc.retryable)
         except Exception as exc:
             state = getattr(getattr(exc, "orig", None), "sqlstate", None)
@@ -282,7 +290,7 @@ class GenerationRunner:
                         timeout=5,
                     )
                 except Exception:
-                    await self.codex.discard_connection()
+                    await self._discard_connection_safely(job_id)
             if inspection and inspection.thread_id:
                 self.captures.pop(inspection.thread_id, None)
             await self.refs.delete(str(repository_path), temporary_ref)
@@ -290,6 +298,7 @@ class GenerationRunner:
             if new_ref and terminal and terminal.status != "completed":
                 await self.refs.delete(str(repository_path), new_ref)
             self.tasks.pop(job_id, None)
+            self.cleanup_failures.discard(job_id)
 
     async def cancel(self, job: GenerationJobModel) -> None:
         if job.codex_thread_id and job.codex_turn_id:
@@ -349,7 +358,7 @@ class GenerationRunner:
                 or not capture.completed.done()
                 or capture.approval_rejected
             ):
-                await self._stop_job(job.id)
+                await self._stop_job_safely(job.id)
 
     async def _turn(
         self,
@@ -526,6 +535,29 @@ class GenerationRunner:
             # Close the shared transport when completion was not safely observed.
             await self.codex.discard_connection()
 
+    async def _stop_job_safely(self, job_id: UUID) -> bool:
+        try:
+            await self._stop_job(job_id)
+            await self.codex.wait_transport_cleanup()
+        except Exception as exc:
+            self._record_cleanup_failure(job_id, exc)
+        return job_id not in self.cleanup_failures
+
+    async def _discard_connection_safely(self, job_id: UUID) -> None:
+        try:
+            await self.codex.discard_connection()
+        except Exception as exc:
+            self._record_cleanup_failure(job_id, exc)
+
+    def _record_cleanup_failure(self, job_id: UUID, error: Exception) -> None:
+        self.cleanup_failures.add(job_id)
+        LOGGER.error(
+            "Generation cleanup unconfirmed job_id=%s trace_id=%s classification=%s",
+            job_id,
+            job_id,
+            type(error).__name__,
+        )
+
     async def _phase(self, job_id: UUID, phase: str) -> None:
         if not await self.store.set_phase(job_id, phase):
             raise GenerationRunError(
@@ -546,6 +578,9 @@ class GenerationRunner:
         return job
 
     async def _fail(self, job_id: UUID, code: str, message: str, retryable: bool) -> None:
+        if job_id in self.cleanup_failures:
+            retryable = False
+            message += " Codexの停止を確認できません。Backendを再起動して状態を確認してください。"
         if await self.store.mark_terminal(
             job_id,
             GenerationStatus.FAILED,

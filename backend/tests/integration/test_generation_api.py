@@ -39,6 +39,17 @@ class StructuredCodex:
     async def discard_connection(self) -> None:
         self.discard_count += 1
         self.security_epoch += 1
+        if self.fault == "turn_deadline_cleanup":
+            from backend.app.codex.process import ProcessCleanupError
+
+            self.connected = False
+            raise ProcessCleanupError({"status": "failed", "secret": "never-log-sensitive"})
+
+    async def wait_transport_cleanup(self) -> None:
+        if self.fault == "transport_cleanup":
+            from backend.app.codex.process import ProcessCleanupError
+
+            raise ProcessCleanupError({"status": "failed", "secret": "never-log-sensitive"})
 
     async def start(self) -> None:
         pass
@@ -150,7 +161,7 @@ class StructuredCodex:
         return {}
 
     async def _complete(self) -> None:
-        if self.fault in {"turn_deadline", "cancel_wait"}:
+        if self.fault in {"turn_deadline", "turn_deadline_cleanup", "cancel_wait"}:
             return
         await asyncio.sleep(0)
         messages = [
@@ -219,6 +230,9 @@ class StructuredCodex:
             )
         if self.fault == "epoch":
             self.security_epoch += 1
+        if self.fault in {"transport_disconnect", "transport_cleanup"}:
+            self.connected = False
+            messages = [("app_server/disconnected", {"reason": "Codex transport failed"})]
         if self.fault in {"invalid_output_schema", "turn_failed"}:
             messages = [
                 (
@@ -281,6 +295,10 @@ async def git(path: Path, *arguments: str) -> str:
         "save_epoch",
         "invalid_output_schema",
         "turn_failed",
+        "turn_deadline_cleanup",
+        "transport_disconnect",
+        "transport_cleanup",
+        "large_jsonl",
     ],
 )
 async def test_generation_api_saves_only_validated_viewer(
@@ -365,8 +383,23 @@ async def test_generation_api_saves_only_validated_viewer(
         workspace_root=workspace_root,
         test_chat_workspace=tmp_path,
         generation_enabled=True,
-        generation_timeout_seconds=0.1 if fault == "turn_deadline" else 900,
+        generation_timeout_seconds=0.1 if fault.startswith("turn_deadline") else 900,
     )
+    if fault == "large_jsonl":
+        import os
+        import sys
+        from unittest.mock import AsyncMock
+
+        from backend.app.codex import CodexAppServer
+
+        fake = Path(__file__).parents[1] / "fixtures" / "fake_app_server.py"
+        settings.codex_executable = str(fake)
+        monkeypatch.setenv(
+            "PATH", str(Path(sys.executable).parent) + os.pathsep + os.environ["PATH"]
+        )
+        codex = CodexAppServer(settings)
+        # Only CLI contract discovery is fake; framing, RPC, preflight and Job are real.
+        monkeypatch.setattr(codex, "ensure_generation_contract", AsyncMock())
     app = create_app(settings, codex)  # type: ignore[arg-type]
     if fault == "database_encoding":
         from backend.app.generation.store import GenerationDatabaseEncodingError, GenerationStore
@@ -449,6 +482,33 @@ async def test_generation_api_saves_only_validated_viewer(
                     break
                 await asyncio.sleep(0.02)
             await asyncio.gather(*list(app.state.generation_service.runner.tasks.values()))
+            if fault == "large_jsonl":
+                assert detail.json()["status"] == "completed", detail.json()
+                viewer_id = detail.json()["viewer_id"]
+                saved = await client.get(f"/api/viewers/{viewer_id}")
+                assert saved.status_code == 200
+                content = saved.json()["content_json"]
+                assert len(json.dumps(content, ensure_ascii=False).encode()) > 65_536
+                assert len(content["sections"][0]["blocks"]) == 12
+                assert saved.json()["content_revision"] == 1
+                # Leaving/reopening Job HTTP reads does not resubmit or cancel it.
+                for _ in range(3):
+                    reopened = await client.get(f"/api/generation-jobs/{job_id}")
+                    assert reopened.json()["viewer_id"] == viewer_id
+                    assert reopened.json()["status"] == "completed"
+                assert (
+                    len(
+                        (await client.get(f"/api/repositories/{repository_id}/viewers")).json()[
+                            "items"
+                        ]
+                    )
+                    == 1
+                )
+                assert codex.connected
+                assert not await git(
+                    repository, "for-each-ref", "--format=%(refname)", "refs/repospec/generation/"
+                )
+                return
             if fault != "none":
                 assert detail.json()["status"] == "failed", detail.json()
                 error = detail.json()["error"]
@@ -459,6 +519,9 @@ async def test_generation_api_saves_only_validated_viewer(
                     "save_database_error": "GENERATION_FAILED",
                     "invalid_output_schema": "CODEX_OUTPUT_SCHEMA_INVALID",
                     "turn_failed": "CODEX_TURN_FAILED",
+                    "turn_deadline_cleanup": "CODEX_TIMEOUT",
+                    "transport_disconnect": "CODEX_UNAVAILABLE",
+                    "transport_cleanup": "CODEX_UNAVAILABLE",
                 }
                 assert error["code"] == expected.get(fault, "CODEX_SANDBOX_UNSUPPORTED"), (
                     detail.json()
@@ -485,6 +548,13 @@ async def test_generation_api_saves_only_validated_viewer(
                     assert not await git(
                         repository, "for-each-ref", "--format=%(refname)", "refs/repospec/"
                     )
+                if fault in {"turn_deadline_cleanup", "transport_cleanup"}:
+                    assert error["retryable"] is False
+                    assert "Backendを再起動" in error["message"]
+                    assert "classification=ProcessCleanupError" in caplog.text
+                    assert "never-log-sensitive" not in caplog.text + detail.text
+                if fault == "transport_disconnect":
+                    assert error["retryable"] is True
                 if fault in {"config_timeout", "disconnect", "thread_missing", "thread_timeout"}:
                     assert codex.turn_count == 0
                 if fault == "repair_change":

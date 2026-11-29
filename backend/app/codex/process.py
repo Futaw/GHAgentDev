@@ -82,19 +82,29 @@ async def stop_group(process: asyncio.subprocess.Process, emit: Progress) -> dic
 
 
 async def close_process(process: asyncio.subprocess.Process) -> dict:
-    """For a session with independent stream readers (the App Server transport)."""
-    details = await stop_group(process, lambda event, details: None)
-    deadline = asyncio.get_running_loop().time() + DRAIN_GRACE
-    while (not process.stdout.at_eof() or not process.stderr.at_eof()) and (  # noqa: ASYNC110
-        asyncio.get_running_loop().time() < deadline
-    ):
-        await asyncio.sleep(0.02)
-    details["pipes_eof"] = process.stdout.at_eof() and process.stderr.at_eof()
-    process._transport.close()
+    """Caller must stop its stream readers first; discard remaining bytes boundedly."""
+
+    async def drain(stream: asyncio.StreamReader) -> None:
+        while await stream.read(65_536):
+            pass
+
+    drains = [asyncio.create_task(drain(stream)) for stream in (process.stdout, process.stderr)]
     try:
-        await asyncio.wait_for(process.wait(), DRAIN_GRACE)
-    except TimeoutError:
-        pass
+        details = await stop_group(process, lambda event, details: None)
+        try:
+            await asyncio.wait_for(asyncio.gather(*drains), DRAIN_GRACE)
+            details["pipes_eof"] = True
+        except Exception:
+            details["pipes_eof"] = False
+    finally:
+        for task in drains:
+            task.cancel()
+        await asyncio.gather(*drains, return_exceptions=True)
+        process._transport.close()
+        try:
+            await asyncio.wait_for(process.wait(), DRAIN_GRACE)
+        except TimeoutError:
+            pass
     details["parent_returncode"] = process.returncode
     details["status"] = (
         "passed"
