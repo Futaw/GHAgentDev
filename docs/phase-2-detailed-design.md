@@ -1,7 +1,7 @@
 # RepoSpec Viewer Phase 2 詳細設計書
 
 - 文書バージョン: v1.5
-- 更新日: 2026-11-29
+- 更新日: 2026-11-30
 - ステータス: 過去の受入記録を維持。送信用SchemaとJSONL受信・停止処理を修正
 - 対象Phase: Phase 2「Viewer生成と保存」
 
@@ -922,7 +922,7 @@ Viewer revision refを作成できない場合は、Viewerを保存しない。D
 
 再生成Jobは開始時の`content_revision`を`base_viewer_revision`へ保存する。Viewerを上書きするときは`viewer_id`と`content_revision`を条件へ含め、成功時にrevisionを1増やす。生成中にViewerが削除または別Jobで再生成されていた場合は`VIEWER_CHANGED`として失敗し、生成結果を適用しない。
 
-再生成では`base_viewer_revision + 1`を新しいrevisionとし、その番号をViewer revision refへ使用する。DB commit後に旧revision refを削除する。旧ref削除に失敗しても新しいViewerは有効とし、孤立refのcleanup対象へ記録する。
+再生成では`base_viewer_revision + 1`を新しいrevisionとし、その番号をViewer revision refへ使用する。DB commit後、旧revisionにConversationがない場合だけ旧refを削除する。旧ref削除に失敗しても新しいViewerは有効とし、孤立refのcleanup対象へ記録する。
 
 ThemeとDensityの変更は`content_revision`を更新しない。このため、表示設定は再生成中でも変更できる。
 
@@ -1215,6 +1215,8 @@ SourceReferenceはworking treeの現在値ではなく、Jobへ保存したCommi
 
 Gitは引数配列で起動し、pathやCommitをshell文字列へ連結しない。検証結果には絶対pathを含めない。
 
+P3-02では共有Source validatorとSource APIの行分割をLF境界へ統一した。CRLFだけ末尾CRを除き、最終LFで余分な行を作らず、Unicode改行やCRだけでは分割しない。通常blobは100644/100755を許可し、LFS pointer・symlink・gitlink・binary・非UTF8を拒否する。Git object/ref操作は容量・timeout・停止確認付きの隔離helperを共用する。
+
 ### 15.2 Git ref
 
 Viewerが参照するCommitをGit GCから保護するため、管理用refを作る。
@@ -1226,10 +1228,11 @@ refs/repospec/viewers/<viewer-id>/revisions/<content-revision>
 
 - Job開始時にGeneration refを作る
 - 新規作成ではrevision 1のViewer refを作り、DB commit後にGeneration refを削除する
-- 再生成では新しいrevisionのViewer refを作り、DB commit後にGeneration refと旧revision refを削除する
+- 再生成では新しいrevisionのViewer refを作り、DB commit後にGeneration refを削除し、Conversationがない旧revision refだけを削除する
 - Viewer削除時に対象Viewer ID配下の全revision refを削除する
 - failed、cancelled、起動時回復ではGeneration refを削除する
-- DBに対応するViewer revisionがないrefは孤立refとし、起動時とViewer削除時に片付ける
+- 現在のViewer revisionと全Conversationのviewer/revisionを保持し、欠落refはCommitが残る場合だけcreate-onlyで復元する。不一致refは付け替えず停止する
+- 保持対象にないrefは孤立refとし、復元・照合成功後の起動時reconcileで片付ける
 
 ref名はアプリ採番UUIDとDBで確定した正の`content_revision`だけから作る。ユーザー入力を含めない。SourceReference取得時はDBの`commit_sha`と現在revisionのrefが同じCommitを指すことを確認する。
 
@@ -1562,7 +1565,7 @@ PR #24の生成・検証・保存パイプラインを維持し、次の安全�
 
 ## 23. Phase 3への引き継ぎ
 
-Phase 3の具体化は[Phase 3詳細設計v1.3](./phase-3-detailed-design.md)を参照する。同設計では版ごとのConversationへcontextをコピーし、Q&Aの調査先を固定Commitのsnapshotとする。履歴が参照する既存のViewer revision refを保持し、15.2の旧ref削除条件と起動時reconcileの保持対象を拡張する。Conversation専用refは作らない。Source APIは保存済み参照IDから取得し、Viewer所有のQ&A履歴はDB cascade削除とする。これらはPhase 3の計画であり、Phase 2完了時点の動作へ遡って適用しない。
+Phase 3の具体化は[Phase 3詳細設計v1.3](./phase-3-detailed-design.md)を参照する。同設計では版ごとのConversationへcontextをコピーし、Q&Aの調査先を固定Commitのsnapshotとする。履歴が参照する既存のViewer revision refを保持し、15.2の旧ref削除条件と起動時reconcileの保持対象を拡張する。Conversation専用refは作らない。Source APIは保存済み参照IDから取得し、Viewer所有のQ&A履歴はDB cascade削除とする。P3-02でこの保持・復旧とSource API・snapshot・排他を実装した。[検証記録](./verification/2026-11-30-phase-3-p302.md)を参照する。Phase 2完了時点の記録は当時の動作として保持する。
 
 Phase 3は`Viewer.content_json`と`commit_sha`をQ&Aのcontextとして使用する。Source Code APIはViewer用Git refが保持するCommitからblobを取得し、working treeの現在値へ依存しない。
 

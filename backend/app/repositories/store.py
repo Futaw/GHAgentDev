@@ -10,6 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from backend.app.generation.models import GenerationJobModel, ViewerModel
 from backend.app.repositories.models import RepositoryModel, RepositoryStatus
+from backend.app.repositories.reservations import has_active_operation
 
 
 class DuplicateRepositoryError(RuntimeError):
@@ -56,16 +57,7 @@ class RepositoryStore:
 
     async def has_active_generation(self, repository_id: UUID) -> bool:
         async with self.sessions() as session:
-            return (
-                await session.scalar(
-                    select(GenerationJobModel.id)
-                    .where(
-                        GenerationJobModel.repository_id == repository_id,
-                        GenerationJobModel.status.in_(["queued", "running"]),
-                    )
-                    .limit(1)
-                )
-            ) is not None
+            return await has_active_operation(session, repository_id)
 
     async def delete(self, repository_id: UUID) -> bool:
         async with self.sessions() as session:
@@ -88,18 +80,9 @@ class RepositoryStore:
             if repository is None or repository.status not in {item.value for item in expected}:
                 await session.rollback()
                 return None
-            if new_status == RepositoryStatus.SYNCING:
-                active_job = await session.scalar(
-                    select(GenerationJobModel.id)
-                    .where(
-                        GenerationJobModel.repository_id == repository_id,
-                        GenerationJobModel.status.in_(["queued", "running"]),
-                    )
-                    .limit(1)
-                )
-                if active_job is not None:
-                    await session.rollback()
-                    return None
+            if await has_active_operation(session, repository_id):
+                await session.rollback()
+                return None
             repository.status = new_status.value
             repository.last_error_code = None
             repository.last_error_message = None
@@ -122,15 +105,7 @@ class RepositoryStore:
                 RepositoryStatus.FAILED.value,
             }:
                 return repository, "busy"
-            active_job = await session.scalar(
-                select(GenerationJobModel.id)
-                .where(
-                    GenerationJobModel.repository_id == repository_id,
-                    GenerationJobModel.status.in_(["queued", "running"]),
-                )
-                .limit(1)
-            )
-            if active_job is not None:
+            if await has_active_operation(session, repository_id):
                 return repository, "busy"
             viewer = await session.scalar(
                 select(ViewerModel.id).where(ViewerModel.repository_id == repository_id).limit(1)

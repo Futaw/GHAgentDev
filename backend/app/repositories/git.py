@@ -293,6 +293,8 @@ class GitClient:
             "-c",
             "credential.helper=",
             "-c",
+            "gc.auto=0",
+            "-c",
             f"core.hooksPath={self.workspace.empty_hooks}",
             "-c",
             (

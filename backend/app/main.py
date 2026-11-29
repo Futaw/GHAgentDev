@@ -15,6 +15,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from backend.app.api.conversation_routes import router as conversation_router
 from backend.app.api.repository_routes import router as repository_router
 from backend.app.api.routes import router
+from backend.app.api.source_routes import router as source_router
 from backend.app.api.viewer_routes import router as viewer_router
 from backend.app.auth import AuthService
 from backend.app.chat import ChatConflictError, ChatNotFoundError, ChatService
@@ -59,6 +60,10 @@ from backend.app.repositories.store import RepositoryStore
 from backend.app.repositories.url import InvalidGitHubUrlError
 from backend.app.repositories.workspace import WorkspaceResolver
 from backend.app.settings import Settings
+from backend.app.sources.errors import SourceError
+from backend.app.sources.service import SourceService
+from backend.app.sources.snapshot import SnapshotService
+from backend.app.sources.store import SourceStore
 
 logger = logging.getLogger(__name__)
 
@@ -92,8 +97,17 @@ def create_app(config: Settings | None = None, codex: CodexAppServer | None = No
         app_settings,
     )
     conversation_store = ConversationStore(database.sessions)
+    source_service = SourceService(
+        SourceStore(database.sessions), workspace, operation_runner, app_settings
+    )
+    snapshot_service = SnapshotService(workspace, operation_runner, app_settings)
     # No execution adapter until P3-02/03: even QA_ENABLED=true cannot enqueue work.
-    conversation_service = ConversationService(conversation_store, operation_runner, app_settings)
+    conversation_service = ConversationService(
+        conversation_store,
+        operation_runner,
+        app_settings,
+        revision_check=source_service.verify_revision,
+    )
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
@@ -107,6 +121,8 @@ def create_app(config: Settings | None = None, codex: CodexAppServer | None = No
         app.state.generation_store = generation_store
         app.state.generation_service = generation_service
         app.state.conversation_service = conversation_service
+        app.state.source_service = source_service
+        app.state.snapshot_service = snapshot_service
         workspace.prepare()
         await codex_client.start()
         try:
@@ -143,8 +159,10 @@ def create_app(config: Settings | None = None, codex: CodexAppServer | None = No
     app.include_router(repository_router)
     app.include_router(viewer_router)
     app.include_router(conversation_router)
+    app.include_router(source_router)
 
     @app.exception_handler(QaError)
+    @app.exception_handler(SourceError)
     async def qa_error_handler(request: Request, exc: QaError) -> JSONResponse:
         return _problem(request, exc.status, exc.code, exc.detail, exc.code, exc.retryable)
 
@@ -160,6 +178,9 @@ def create_app(config: Settings | None = None, codex: CodexAppServer | None = No
             "img-src 'self' data:; connect-src 'self'; object-src 'none'; "
             "base-uri 'none'; frame-ancestors 'none'; form-action 'none'"
         )
+        if "/sources/" in request.url.path:
+            response.headers["Cache-Control"] = "no-store"
+            response.headers["X-Content-Type-Options"] = "nosniff"
         return response
 
     @app.exception_handler(GenerationSecurityError)

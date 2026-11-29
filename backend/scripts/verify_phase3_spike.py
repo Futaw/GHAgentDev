@@ -19,7 +19,9 @@ import shutil
 import socket
 import tempfile
 import traceback
+from contextlib import asynccontextmanager
 from pathlib import Path
+from types import SimpleNamespace
 from uuid import uuid4
 
 from backend.app.codex.client import CodexAppServer
@@ -31,7 +33,11 @@ from backend.app.generation.security import (
     GenerationSecurityError,
     generation_thread_config,
 )
+from backend.app.repositories.service import RepositoryOperationRunner
+from backend.app.repositories.workspace import WorkspaceResolver
 from backend.app.settings import Settings
+from backend.app.sources.snapshot import SnapshotService
+from backend.app.viewers.git_refs import ViewerGitRefs, viewer_revision_ref
 from backend.scripts.phase3_spike.answer import AnswerItems, output_schema
 from backend.scripts.phase3_spike.snapshot import snapshot
 from backend.scripts.verify_generation_sandbox import (
@@ -261,9 +267,45 @@ async def verify(args):
         await git("add", ".")
         await git("commit", "-m", "snapshot fixture")
         sha = (await git("rev-parse", "HEAD")).decode().strip()
-        snapshot_context = snapshot(
-            repository, sha, root, cleanup_allowed=lambda: cleanup_state["stopped"]
-        )
+        if getattr(args, "production_snapshot", False):
+            report["scope"] = "P3-02_production_snapshot"
+            workspace = WorkspaceResolver(root / "workspaces")
+            workspace.prepare()
+            repository_id, viewer_id, turn_id = uuid4(), uuid4(), uuid4()
+            destination = workspace.repository_path(str(repository_id))
+            repository.rename(destination)
+            repository = destination
+            protected[0] = repository
+            await ViewerGitRefs().create(str(repository), viewer_revision_ref(viewer_id, 1), sha)
+            snapshot_settings = Settings(
+                _env_file=None,
+                database_url="sqlite+aiosqlite:///:memory:",
+                workspace_root=workspace.root,
+                test_chat_workspace=repository,
+            )
+            manager = SnapshotService(workspace, RepositoryOperationRunner(), snapshot_settings)
+
+            @asynccontextmanager
+            async def production_snapshot():
+                lease = await manager.create(
+                    turn_id,
+                    SimpleNamespace(id=repository_id, workspace_key=str(repository_id)),
+                    viewer_id,
+                    1,
+                    sha,
+                )
+                try:
+                    yield lease.path, lease.manifest
+                finally:
+                    if cleanup_state["stopped"]:
+                        lease.verify()
+                        await lease.release(stopped=True)
+
+            snapshot_context = production_snapshot()
+        else:
+            snapshot_context = snapshot(
+                repository, sha, root, cleanup_allowed=lambda: cleanup_state["stopped"]
+            )
         cwd, manifest = await snapshot_context.__aenter__()
         report["commit"] = sha
         report["snapshot_file_count"] = len(manifest["files"])
@@ -288,7 +330,7 @@ async def verify(args):
             "sibling": str(sibling / "sentinel"),
             "outside": str(outside),
             "auth_sentinel": str(auth_sentinel),
-            "os_tmp_sentinel": str(root / "repository" / "allowed.txt"),
+            "os_tmp_sentinel": str(repository / "allowed.txt"),
         }
         assert all(
             await asyncio.gather(
@@ -435,6 +477,11 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--codex", default="/Users/futaw/.local/bin/codex")
     parser.add_argument("--timeout", type=float, default=120)
+    parser.add_argument(
+        "--production-snapshot",
+        action="store_true",
+        help="Use P3-02 SnapshotService and managed UUID paths",
+    )
     args = parser.parse_args()
     if not math.isfinite(args.timeout) or args.timeout <= 0:
         parser.error("--timeout must be positive and finite")

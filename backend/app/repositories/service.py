@@ -47,8 +47,12 @@ class DatabaseUnavailableError(RuntimeError):
 class RepositoryOperationRunner:
     def __init__(self) -> None:
         self._locks: dict[UUID, asyncio.Lock] = {}
+        self._git_locks: dict[UUID, asyncio.Lock] = {}
         self._tasks: dict[UUID, asyncio.Task[None]] = {}
         self._stopping = False
+
+    def git_objects_lock(self, repository_id: UUID) -> asyncio.Lock:
+        return self._git_locks.setdefault(repository_id, asyncio.Lock())
 
     def schedule(
         self,
@@ -201,11 +205,12 @@ class RepositoryService:
         has_workspace = self.workspace.is_valid_repository(model.workspace_key)
         new_status = RepositoryStatus.SYNCING if has_workspace else RepositoryStatus.CLONING
         try:
-            updated = await self.store.begin_operation(
-                repository_id,
-                {RepositoryStatus.READY, RepositoryStatus.FAILED},
-                new_status,
-            )
+            async with self.runner.exclusive(repository_id):
+                updated = await self.store.begin_operation(
+                    repository_id,
+                    {RepositoryStatus.READY, RepositoryStatus.FAILED},
+                    new_status,
+                )
         except SQLAlchemyError as exc:
             raise DatabaseUnavailableError from exc
         if updated is None:

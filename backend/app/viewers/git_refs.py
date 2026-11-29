@@ -1,7 +1,9 @@
 from __future__ import annotations
 
-import asyncio
+import re
 from uuid import UUID
+
+from backend.app.repositories.git_objects import GitObjectError, ObjectGit, full_sha
 
 
 class GitRefError(RuntimeError):
@@ -19,27 +21,28 @@ def viewer_revision_ref(viewer_id: UUID, revision: int) -> str:
 
 
 class ViewerGitRefs:
-    def __init__(self, git_executable: str = "git") -> None:
-        self.git_executable = git_executable
+    def __init__(self, git_executable: str = "git"):
+        self.git = ObjectGit(git_executable)
 
-    async def create(self, repository: str, ref: str, commit_sha: str) -> None:
-        await self._run(repository, "update-ref", ref, commit_sha, "0" * 40)
+    async def create(self, repository: str, ref: str, commit_sha: str):
+        await self.git.require_commit(repository, commit_sha)
+        await self._run(repository, "update-ref", ref, full_sha(commit_sha), "0" * 40)
 
-    async def delete(self, repository: str, ref: str, *, missing_ok: bool = True) -> None:
-        try:
-            await self._run(repository, "update-ref", "-d", ref)
-        except GitRefError:
+    async def delete(self, repository: str, ref: str, *, missing_ok: bool = True):
+        previous = await self.resolve(repository, ref)
+        if previous is None:
             if not missing_ok:
-                raise
+                raise GitRefError("Git ref is missing")
+            return
+        await self._run(repository, "update-ref", "-d", ref, previous)
 
-    async def delete_viewer(self, repository: str, viewer_id: UUID) -> None:
+    async def delete_viewer(self, repository: str, viewer_id: UUID):
         prefix = f"refs/repospec/viewers/{viewer_id}/revisions/"
         raw = await self._run(repository, "for-each-ref", "--format=%(refname)", prefix)
         for ref in raw.decode().splitlines():
             await self.delete(repository, ref)
 
     async def reconcile(self, repository: str, expected: set[str]) -> list[str]:
-        """Delete stale RepoSpec refs and return their names for safe diagnostics."""
         raw = await self._run(repository, "for-each-ref", "--format=%(refname)", "refs/repospec/")
         stale = [ref for ref in raw.decode().splitlines() if ref not in expected]
         for ref in stale:
@@ -47,26 +50,32 @@ class ViewerGitRefs:
         return stale
 
     async def resolve(self, repository: str, ref: str) -> str | None:
+        if ref != "HEAD" and not re.fullmatch(r"refs/repospec/[a-z0-9/-]+", ref):
+            raise GitRefError("Invalid managed ref")
         try:
-            return (await self._run(repository, "rev-parse", "--verify", ref)).decode().strip()
-        except GitRefError:
-            return None
+            raw = await self.git.run(repository, ["rev-parse", "--verify", "--quiet", ref], 64)
+        except GitObjectError as exc:
+            if exc.returncode == 1:
+                return None
+            raise GitRefError("Git ref lookup failed") from exc
+        return full_sha(raw.decode().strip())
 
-    async def _run(self, repository: str, *arguments: str) -> bytes:
-        process = await asyncio.create_subprocess_exec(
-            self.git_executable,
-            "-C",
-            repository,
-            *arguments,
-            stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.DEVNULL,
-        )
+    async def restore(self, repository: str, expected: dict[str, str]):
+        # Validate every existing ref before creating missing refs; never retarget.
+        missing = []
+        for ref, sha in expected.items():
+            full_sha(sha)
+            current = await self.resolve(repository, ref)
+            if current is not None and current != sha:
+                raise GitRefError("Git ref commit mismatch")
+            await self.git.require_commit(repository, sha)
+            if current is None:
+                missing.append((ref, sha))
+        for ref, sha in missing:
+            await self.create(repository, ref, sha)
+
+    async def _run(self, repository: str, *args: str) -> bytes:
         try:
-            stdout, _ = await process.communicate()
-        finally:
-            if process.returncode is None:
-                process.kill()
-                await process.communicate()
-        if process.returncode != 0:
-            raise GitRefError("Git ref operation failed")
-        return stdout
+            return await self.git.run(repository, list(args))
+        except GitObjectError as exc:
+            raise GitRefError("Git ref operation failed") from exc

@@ -22,13 +22,19 @@ class Settings(BaseSettings):
     sse_event_buffer_size: int = 500
     generation_enabled: bool = False
     qa_enabled: bool = False
+    qa_snapshot_timeout_seconds: float = Field(default=60, gt=0, allow_inf_nan=False)
+    qa_snapshot_max_bytes: int = Field(default=134217728, gt=0, le=134217728)
+    qa_snapshot_max_files: int = Field(default=20000, gt=0, le=20000)
+    source_timeout_seconds: float = Field(default=10, gt=0, allow_inf_nan=False)
+    source_max_lines: int = Field(default=500, gt=0, le=500)
+    source_max_response_bytes: int = Field(default=262144, gt=0, le=262144)
     generation_timeout_seconds: float = 900
     generation_max_concurrency: int = 2
     generation_event_buffer_size: int = 200
     viewer_document_max_bytes: int = 1_048_576
     viewer_max_sections: int = 20
     viewer_max_blocks: int = 100
-    viewer_source_max_file_bytes: int = 2_097_152
+    viewer_source_max_file_bytes: int = Field(default=2_097_152, gt=0, le=2_097_152)
     generation_job_retention_days: int = 30
     viewer_renderer_version: str = "viewer-html-v1"
     database_url: str

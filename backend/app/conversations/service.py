@@ -35,9 +35,11 @@ class ConversationService:
         operations: RepositoryOperationRunner,
         settings: Settings,
         execution: QaExecution | None = None,
+        revision_check=None,
     ):
         self.store, self.operations, self.settings = store, operations, settings
         self.execution = execution
+        self.revision_check = revision_check
 
     async def send(
         self, viewer_id: UUID, revision: int, content: str, key: str, retry_of: UUID | None = None
@@ -75,11 +77,18 @@ class ConversationService:
         if not self.settings.qa_enabled or self.execution is None:
             raise QaError("QA_DISABLED")
         await self.store.require_utf8()
-        await self.execution.prepare(viewer)
         try:
             async with self.operations.exclusive(viewer.repository_id):
+                await self.execution.prepare(viewer)
                 turn, replay = await self.store.reserve(
-                    viewer_id, revision, viewer.commit_sha, key, digest, content, retry_of
+                    viewer_id,
+                    revision,
+                    viewer.commit_sha,
+                    key,
+                    digest,
+                    content,
+                    retry_of,
+                    revision_check=self.revision_check,
                 )
         except IntegrityError:
             existing = await self.store.idempotent(viewer_id, revision, key, digest)
