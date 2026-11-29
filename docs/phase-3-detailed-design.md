@@ -1,8 +1,8 @@
 # Phase 3 詳細設計書: Viewer内Q&AとSource Code Viewer
 
 - 文書バージョン: v1.3
-- 更新日: 2026-11-29
-- ステータス: P3-00の方式検証済み。P3-01以降のアプリ実装は未実施、Phase 3全体は未完了
+- 更新日: 2026-11-30
+- ステータス: P3-00検証済み、P3-01の永続化・受付契約を実装。Q&A無効、P3-02以降とPhase 3全体は未完了
 - 実装基準: Phase 2完了記録を含むmain `ae4102b`
 
 本文書は、Viewerを読みながら追加質問し、回答の根拠を生成元Commitのソースで確認するための契約を定める。[概要仕様](./README.md)、[フロントエンド仕様](./frontend-spec.md)、[バックエンド仕様](./backend-spec.md)のPhase 3を具体化する。Phase 0 Chatは既存の一時Sessionのまま維持する。
@@ -108,7 +108,7 @@ Phase 4に予定する永続SSEイベント、複数worker、監査基盤、大�
 
 ### 4.4 Migrationと保持期間
 
-既存migration head `20261025_0002`の次に3テーブルを追加する。Phase 0のメモリSessionを移行せず、既存ViewerのConversationを一括作成しない。fresh DBと既存Phase 2 DBでupgrade、FK、partial indexを実PostgreSQLでも確認する。SQLiteの成功だけをPostgreSQLの排他検証としない。
+Phase 2のmigration head `20261025_0002`から、`20261130_0003`で3テーブルを追加する。Phase 0のメモリSessionを移行せず、既存ViewerのConversationを一括作成しない。fresh DBと既存Phase 2 DBでupgrade、FK、partial indexを実PostgreSQLでも確認する。SQLiteの成功だけをPostgreSQLの排他検証としない。
 
 Q&A履歴と、その対象を保持する版別refはViewer削除まで保持する。30日で消えるGeneration JobのcleanupをQ&Aへ適用しない。履歴上限で古いMessageを削除せず、一覧paginationとpromptの履歴上限で制御する。downgradeはQ&Aデータを失うため、通常起動から自動実行しない。cascadeはViewer→Conversation→ViewerTurn→Messageの所有関係に限定し、RepositoryからViewerへのRESTRICTは維持する。
 
@@ -444,7 +444,9 @@ blob上限は既存`viewer_source_max_file_bytes`（2MiB）を共用する。正
 
 P3-00では、上限付きGit object読出しでのsnapshotと、既存依存の`pydantic_core.from_json(allow_partial="trailing-strings")`による本文抽出を確認した。送信用QaAnswer Schemaの実Turn受理、snapshot cwdの安全検査、`final_answer` Itemの逐次本文も確認した。[方式検証記録](./verification/2026-11-29-phase-3-p300.md)に採用方法と未実施範囲を記載する。検証コードは`backend/scripts/`だけに置き、通常アプリへは接続しない。
 
-P3-00の結果をレビューしてから本体へ進む。後続は最新mainから別の`codex/`ブランチとPRで進める。P3-01の受付は後続処理がつながるまでQA_DISABLEDで拒否し、偽の成功や動かないqueued行を公開しない。P3-02のref/reconcile/削除/排他の変更は一体で取り込む。既存Phase 0 Chatの設計を書き換えず、共通部品変更だけ回帰確認する。
+P3-01では3テーブル、履歴REST、受付の内部transaction、idempotency、中止・再試行と起動回復を実装した。[P3-01検証記録](./verification/2026-11-30-phase-3-p301.md)に範囲を記載する。実行adapterは未接続であり、`QA_ENABLED=true`だけでは新規質問を受け付けない。ref保持・Source・横断排他とrunner/SSEはP3-02/03で接続する。
+
+P3-00の結果を引き継ぎ、P3-01までを実装した。後続は最新mainから別の`codex/`ブランチとPRで進める。P3-01の受付は後続処理がつながるまでQA_DISABLEDで拒否し、偽の成功や動かないqueued行を公開しない。P3-02のref/reconcile/削除/排他の変更は一体で取り込む。既存Phase 0 Chatの設計を書き換えず、共通部品変更だけ回帰確認する。
 
 ## 14. テスト設計
 

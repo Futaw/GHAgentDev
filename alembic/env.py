@@ -7,6 +7,7 @@ from sqlalchemy import pool
 from sqlalchemy.ext.asyncio import async_engine_from_config
 
 from alembic import context
+from backend.app.conversations import models as conversation_models  # noqa: F401
 from backend.app.generation import models as generation_models  # noqa: F401
 from backend.app.orm import Base
 from backend.app.repositories import models as repository_models  # noqa: F401

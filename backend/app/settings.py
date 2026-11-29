@@ -21,6 +21,7 @@ class Settings(BaseSettings):
     sse_heartbeat_seconds: float = 20
     sse_event_buffer_size: int = 500
     generation_enabled: bool = False
+    qa_enabled: bool = False
     generation_timeout_seconds: float = 900
     generation_max_concurrency: int = 2
     generation_event_buffer_size: int = 200
