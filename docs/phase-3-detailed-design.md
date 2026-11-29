@@ -2,7 +2,7 @@
 
 - 文書バージョン: v1.3
 - 更新日: 2026-11-29
-- ステータス: 設計済み。Phase 3の実装・実Codex検証は未実施
+- ステータス: P3-00の方式検証済み。P3-01以降のアプリ実装は未実施、Phase 3全体は未完了
 - 実装基準: Phase 2完了記録を含むmain `ae4102b`
 
 本文書は、Viewerを読みながら追加質問し、回答の根拠を生成元Commitのソースで確認するための契約を定める。[概要仕様](./README.md)、[フロントエンド仕様](./frontend-spec.md)、[バックエンド仕様](./backend-spec.md)のPhase 3を具体化する。Phase 0 Chatは既存の一時Sessionのまま維持する。
@@ -442,7 +442,9 @@ blob上限は既存`viewer_source_max_file_bytes`（2MiB）を共用する。正
 | P3-04 UI | `frontend/src/features/conversations/`、`features/sources/`、ViewerPage、styles、API types | Ask pane、履歴、IME、SSE/REST復帰、Source Dialogとhighlight |
 | P3-05 受入 | Fake/実PostgreSQL/実CLI fixture、手動ガイド、verification | 15章の条件と証拠種別を記録 |
 
-P3-00で実装方法を確認してから本体へ進む。後続は最新mainから別の`codex/`ブランチとPRで進める。P3-01の受付は後続処理がつながるまでQA_DISABLEDで拒否し、偽の成功や動かないqueued行を公開しない。P3-02のref/reconcile/削除/排他の変更は一体で取り込む。既存Phase 0 Chatの設計を書き換えず、共通部品変更だけ回帰確認する。
+P3-00では、上限付きGit object読出しでのsnapshotと、既存依存の`pydantic_core.from_json(allow_partial="trailing-strings")`による本文抽出を確認した。送信用QaAnswer Schemaの実Turn受理、snapshot cwdの安全検査、`final_answer` Itemの逐次本文も確認した。[方式検証記録](./verification/2026-11-29-phase-3-p300.md)に採用方法と未実施範囲を記載する。検証コードは`backend/scripts/`だけに置き、通常アプリへは接続しない。
+
+P3-00の結果をレビューしてから本体へ進む。後続は最新mainから別の`codex/`ブランチとPRで進める。P3-01の受付は後続処理がつながるまでQA_DISABLEDで拒否し、偽の成功や動かないqueued行を公開しない。P3-02のref/reconcile/削除/排他の変更は一体で取り込む。既存Phase 0 Chatの設計を書き換えず、共通部品変更だけ回帰確認する。
 
 ## 14. テスト設計
 
@@ -470,7 +472,7 @@ P3-00で実装方法を確認してから本体へ進む。後続は最新main�
 
 ## 15. 実装の完了条件
 
-以下はすべて未達であり、設計書やFake試験の作成だけでPhase 3完了としない。
+以下はPhase 3全体の完了条件であり、P3-00の方式検証だけでは達成しない。アプリへの統合・保存・UIでの受入確認は未実施である。
 
 1. 現在版への質問、回答の逐次表示、確定回答と参照の永続保存が通常UIから動く。
 2. reload・Route往復・SSE再接続で実行状態を取り直せ、質問の二重実行やdelta重複が起きない。
