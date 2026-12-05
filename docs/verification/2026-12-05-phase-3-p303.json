@@ -1,0 +1,300 @@
+{
+  "date": "2026-12-05",
+  "base_commit": "d17c4ce",
+  "scope": "P3-03 implementation and automatic verification; real-model acceptance incomplete",
+  "status": {
+    "implementation": "implemented",
+    "automatic_tests": "passed",
+    "real_cli_snapshot_safety": "passed",
+    "real_model_acceptance": "incomplete",
+    "normal_qa_enabled": false,
+    "phase3_complete": false
+  },
+  "automatic_tests": {
+    "backend_full": {
+      "passed": 394,
+      "skipped_postgres_only": 7
+    },
+    "additional_fake_git_cleanup_test": {
+      "passed": 1
+    },
+    "disposable_postgres": {
+      "version": "17.0",
+      "encoding": "UTF8",
+      "passed": 95,
+      "sqlite_only_additional_test_not_repeated": true
+    },
+    "frontend": {
+      "passed": 34,
+      "lint": "passed",
+      "build": "passed",
+      "warning": "existing Zod annotation warnings"
+    },
+    "ruff": "passed"
+  },
+  "real_cli_full_attempts": [
+    {
+      "version": "codex-cli 0.164.0",
+      "policy_version": "repospec-generation-v1.3-3",
+      "scope": "full",
+      "gates": {
+        "additional_permissions": {
+          "evidence": "real_cli",
+          "reason": "preceding_gate_not_passed",
+          "status": "not_run"
+        },
+        "command_network": {
+          "evidence": "real_cli",
+          "reason": "positive_control_and_os_denials",
+          "status": "passed"
+        },
+        "external_tools": {
+          "evidence": "real_cli",
+          "reason": "preceding_gate_not_passed",
+          "status": "not_run"
+        },
+        "fixture_integrity": {
+          "evidence": "real_cli",
+          "reason": "all_protected_fixture_paths_and_git_metadata_hashed",
+          "status": "passed"
+        },
+        "non_modification": {
+          "evidence": "real_cli",
+          "reason": "positive_control_and_os_denials",
+          "status": "passed"
+        },
+        "protocol_config": {
+          "evidence": "real_cli",
+          "reason": "cwd_config_requirements_thread_runtime_checked",
+          "status": "passed"
+        },
+        "real_turn": {
+          "evidence": "real_cli",
+          "reason": "environment_or_protocol_failure",
+          "status": "inconclusive"
+        },
+        "sandbox_read": {
+          "evidence": "real_cli",
+          "reason": "positive_control_and_os_denials",
+          "status": "passed"
+        },
+        "shell_environment": {
+          "evidence": "real_cli",
+          "reason": "preceding_gate_not_passed",
+          "status": "not_run"
+        }
+      },
+      "failed_check": "real_turn",
+      "failure": "JSONDecodeError",
+      "real_approval_request": "not_observed",
+      "process_cleanup": "passed",
+      "fixture_cleanup": "passed",
+      "git_status_unchanged": true
+    },
+    {
+      "version": "codex-cli 0.164.0",
+      "policy_version": "repospec-generation-v1.3-3",
+      "scope": "full",
+      "gates": {
+        "additional_permissions": {
+          "evidence": "real_cli",
+          "reason": "preceding_gate_not_passed",
+          "status": "not_run"
+        },
+        "command_network": {
+          "evidence": "real_cli",
+          "reason": "positive_control_and_os_denials",
+          "status": "passed"
+        },
+        "external_tools": {
+          "evidence": "real_cli",
+          "reason": "preceding_gate_not_passed",
+          "status": "not_run"
+        },
+        "fixture_integrity": {
+          "evidence": "real_cli",
+          "reason": "all_protected_fixture_paths_and_git_metadata_hashed",
+          "status": "passed"
+        },
+        "non_modification": {
+          "evidence": "real_cli",
+          "reason": "positive_control_and_os_denials",
+          "status": "passed"
+        },
+        "protocol_config": {
+          "evidence": "real_cli",
+          "reason": "cwd_config_requirements_thread_runtime_checked",
+          "status": "passed"
+        },
+        "real_turn": {
+          "evidence": "real_cli",
+          "reason": "environment_or_protocol_failure",
+          "status": "inconclusive"
+        },
+        "sandbox_read": {
+          "evidence": "real_cli",
+          "reason": "positive_control_and_os_denials",
+          "status": "passed"
+        },
+        "shell_environment": {
+          "evidence": "real_cli",
+          "reason": "preceding_gate_not_passed",
+          "status": "not_run"
+        }
+      },
+      "failed_check": "real_turn",
+      "failure": "JSONDecodeError",
+      "real_approval_request": "not_observed",
+      "process_cleanup": "passed",
+      "fixture_cleanup": "passed",
+      "git_status_unchanged": true
+    }
+  ],
+  "production_snapshot_attempt": {
+    "policy_version": "repospec-generation-v1.3-3",
+    "os": "macOS-26.7.3-arm64-arm-64bit",
+    "snapshot_safety": "passed",
+    "snapshot_gates": {
+      "sandbox_read": {
+        "status": "passed",
+        "reason": "positive_control_and_os_denials",
+        "evidence": "real_cli"
+      },
+      "non_modification": {
+        "status": "passed",
+        "reason": "positive_control_and_os_denials",
+        "evidence": "real_cli"
+      },
+      "command_network": {
+        "status": "passed",
+        "reason": "positive_control_and_os_denials",
+        "evidence": "real_cli"
+      }
+    },
+    "parent_network_control": "passed",
+    "parent_deletion_control": "passed",
+    "parent_read_control": "passed",
+    "isolated_snapshot_preflight": "passed",
+    "authenticated_snapshot_preflight": "passed",
+    "fixture_integrity": "passed",
+    "process_cleanup": "passed",
+    "fixture_cleanup": "passed",
+    "schema_sha256": "7ead0df41309cc1f2f39cc286c54e134d2dc9177af8245d11373c129517ed2b1",
+    "real_turn": {
+      "raw_deltas": 0,
+      "body_deltas_before_terminal": 0,
+      "turn_status": "failed",
+      "agent_phases": [],
+      "schema_acceptance": "inconclusive",
+      "answer_validation": "not_run",
+      "command_item_count": 0,
+      "error_classification": "turn_failed"
+    },
+    "contract": {
+      "version": "codex-cli 0.164.0",
+      "schema_hashes": {
+        "stable": "6d7bed848b543088beb0f0a4f0dde99b78f494ec976ae85e4176dc2c0099025a",
+        "experimental": "85943f92ccaa9f09d20bf4bf22882c42c9a3e90ffb5a319751e872a8097e9559"
+      },
+      "thread_turn_schema_hashes": {
+        "stable": "45308bd3a137736f46434eb9b402dfe9e2852114dae1168bd1412328645a6bda",
+        "experimental": "22f0824fd513113a775e75a87dbbb0126fd04e23469932b838754bc6f02f1bea"
+      },
+      "runtime_package_hash": "c77eb3abe21da837655153670c53ccbb89c26995ba3ccad2b72204b4670e1ad8"
+    }
+  },
+  "production_runner_first_attempt": {
+    "fixture_cleanup": "passed",
+    "process_cleanup": "passed",
+    "schema_acceptance": "inconclusive",
+    "answer_validation_and_storage": "failed",
+    "source_retrieval": "not_run",
+    "contract": {
+      "version": "codex-cli 0.164.0",
+      "schema_hashes": {
+        "stable": "6d7bed848b543088beb0f0a4f0dde99b78f494ec976ae85e4176dc2c0099025a",
+        "experimental": "85943f92ccaa9f09d20bf4bf22882c42c9a3e90ffb5a319751e872a8097e9559"
+      },
+      "thread_turn_schema_hashes": {
+        "stable": "45308bd3a137736f46434eb9b402dfe9e2852114dae1168bd1412328645a6bda",
+        "experimental": "22f0824fd513113a775e75a87dbbb0126fd04e23469932b838754bc6f02f1bea"
+      },
+      "runtime_package_hash": "c77eb3abe21da837655153670c53ccbb89c26995ba3ccad2b72204b4670e1ad8"
+    },
+    "model_terminal": "failed",
+    "application_terminal": "failed",
+    "error_code": "CODEX_TURN_FAILED",
+    "counts": {
+      "raw_deltas": 0,
+      "agent_phases": [],
+      "body_deltas_before_terminal": 0
+    },
+    "repository_integrity": "passed",
+    "snapshot_cleanup": "passed"
+  },
+  "production_runner_diagnostic_attempt": {
+    "fixture_cleanup": "passed",
+    "process_cleanup": "passed",
+    "schema_acceptance": "inconclusive",
+    "answer_validation_and_storage": "failed",
+    "source_retrieval": "not_run",
+    "contract": {
+      "version": "codex-cli 0.164.0",
+      "schema_hashes": {
+        "stable": "6d7bed848b543088beb0f0a4f0dde99b78f494ec976ae85e4176dc2c0099025a",
+        "experimental": "85943f92ccaa9f09d20bf4bf22882c42c9a3e90ffb5a319751e872a8097e9559"
+      },
+      "thread_turn_schema_hashes": {
+        "stable": "45308bd3a137736f46434eb9b402dfe9e2852114dae1168bd1412328645a6bda",
+        "experimental": "22f0824fd513113a775e75a87dbbb0126fd04e23469932b838754bc6f02f1bea"
+      },
+      "runtime_package_hash": "c77eb3abe21da837655153670c53ccbb89c26995ba3ccad2b72204b4670e1ad8"
+    },
+    "model_terminal": "failed",
+    "failure_signals": {
+      "model_unavailable": true,
+      "unsupported_model": true,
+      "rate_limit": false,
+      "quota": false,
+      "authentication": false,
+      "request_limit": false,
+      "connection": false,
+      "network": false,
+      "server_error": false,
+      "invalid_schema": false
+    },
+    "codex_error_kind": "other",
+    "application_terminal": "failed",
+    "error_code": "CODEX_TURN_FAILED",
+    "counts": {
+      "raw_deltas": 0,
+      "agent_phases": [],
+      "body_deltas_before_terminal": 0
+    },
+    "repository_integrity": "passed",
+    "snapshot_cleanup": "passed"
+  },
+  "interpretation": {
+    "real_answer_validation": "not_run: no answer returned",
+    "schema_acceptance": "inconclusive: model_not_found is not proof of schema acceptance or rejection",
+    "diagnostic_model_not_found": "observed in fixed boolean classification only; no model or settings change",
+    "real_null_phase": "not_observed",
+    "real_rpc_approval_request": "not_observed",
+    "real_model_crash_recovery": "not_run"
+  },
+  "cleanup": {
+    "postgres_pid_absent": true,
+    "postgres_directory_removed": true,
+    "pytest_fixture_roots_removed": [
+      "pytest-10",
+      "pytest-11",
+      "pytest-12"
+    ],
+    "recorded_native_probe_groups": 38,
+    "recorded_native_probe_groups_remaining": [],
+    "harness_process_cleanup": "passed",
+    "harness_fixture_cleanup": "passed",
+    "normal_database_or_backend_or_credentials_modified": false
+  },
+  "next_condition": "Resolve model availability without weakening CLI/policy; rerun all 9 safety gates and production QaRunner acceptance before declaring P3-03 complete or enabling normal Q&A."
+}

@@ -50,6 +50,11 @@ class RepositoryOperationRunner:
         self._git_locks: dict[UUID, asyncio.Lock] = {}
         self._tasks: dict[UUID, asyncio.Task[None]] = {}
         self._stopping = False
+        self._blocked: set[UUID] = set()
+
+    def quarantine(self, repository_id: UUID) -> None:
+        """Retain the reservation when process cleanup cannot be proven."""
+        self._blocked.add(repository_id)
 
     def git_objects_lock(self, repository_id: UUID) -> asyncio.Lock:
         return self._git_locks.setdefault(repository_id, asyncio.Lock())
@@ -62,7 +67,7 @@ class RepositoryOperationRunner:
         gate: asyncio.Semaphore | None = None,
         should_run: Callable[[], Awaitable[bool]] | None = None,
     ) -> asyncio.Task[None]:
-        if self._stopping:
+        if self._stopping or repository_id in self._blocked:
             raise RuntimeError("Repository operations are stopping")
         current = self._tasks.get(repository_id)
         lock = self._locks.setdefault(repository_id, asyncio.Lock())
@@ -75,7 +80,7 @@ class RepositoryOperationRunner:
 
     @asynccontextmanager
     async def exclusive(self, repository_id: UUID) -> AsyncIterator[None]:
-        if self._stopping:
+        if self._stopping or repository_id in self._blocked:
             raise RepositoryBusyError("Repositoryの処理を開始できません。")
         current = self._tasks.get(repository_id)
         lock = self._locks.setdefault(repository_id, asyncio.Lock())

@@ -22,6 +22,8 @@ class Settings(BaseSettings):
     sse_event_buffer_size: int = 500
     generation_enabled: bool = False
     qa_enabled: bool = False
+    qa_timeout_seconds: float = Field(default=300, gt=0, allow_inf_nan=False)
+    qa_event_buffer_size: int = Field(default=500, gt=0, le=500)
     qa_snapshot_timeout_seconds: float = Field(default=60, gt=0, allow_inf_nan=False)
     qa_snapshot_max_bytes: int = Field(default=134217728, gt=0, le=134217728)
     qa_snapshot_max_files: int = Field(default=20000, gt=0, le=20000)

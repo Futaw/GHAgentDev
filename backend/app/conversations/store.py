@@ -6,7 +6,7 @@ from copy import deepcopy
 from datetime import UTC, datetime
 from uuid import UUID, uuid4
 
-from sqlalchemy import select, update
+from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from backend.app.conversations.errors import QaError
@@ -289,7 +289,7 @@ class ConversationStore:
     async def request_cancel(self, turn_id: UUID):
         now = datetime.now(UTC)
         async with self.sessions() as session, session.begin():
-            # Lock order matches acceptance and the future final-save transaction.
+            # Lock order matches acceptance and final answer persistence.
             identity = (
                 await session.execute(
                     select(
@@ -353,3 +353,181 @@ class ConversationStore:
                 )
             )
             return result.rowcount
+
+    async def execution_context(self, turn_id: UUID):
+        async with self.sessions() as session:
+            turn = await session.get(ViewerTurnModel, turn_id)
+            if turn is None:
+                raise QaError("VIEWER_TURN_NOT_FOUND")
+            conversation = await session.get(ConversationModel, turn.conversation_id)
+            viewer = await session.get(ViewerModel, conversation.viewer_id)
+            repository = await session.get(RepositoryModel, turn.repository_id)
+            if viewer is None or repository is None or viewer.repository_id != turn.repository_id:
+                raise QaError("VIEWER_NOT_FOUND")
+            question = (
+                await session.scalars(
+                    select(MessageModel.content).where(
+                        MessageModel.turn_id == turn.id, MessageModel.role == "user"
+                    )
+                )
+            ).one()
+            return turn, conversation, viewer, repository, question
+
+    async def completed_pairs(self, conversation_id: UUID, before_number: int):
+        async with self.sessions() as session:
+            conditions = (
+                ViewerTurnModel.conversation_id == conversation_id,
+                ViewerTurnModel.turn_number < before_number,
+                ViewerTurnModel.status == "completed",
+            )
+            total = await session.scalar(
+                select(func.count()).select_from(ViewerTurnModel).where(*conditions)
+            )
+            turns = list(
+                await session.scalars(
+                    select(ViewerTurnModel)
+                    .where(*conditions)
+                    .order_by(ViewerTurnModel.turn_number.desc())
+                    .limit(10)
+                )
+            )
+            turns.reverse()
+            rows = await self.messages([turn.id for turn in turns])
+            pairs = []
+            for turn in turns:
+                roles = {row.role: row for row in rows.get(turn.id, [])}
+                if (
+                    set(roles) != {"user", "assistant"}
+                    or roles["assistant"].id != turn.assistant_message_id
+                ):
+                    raise ValueError("incomplete_persisted_pair")
+                pairs.append(
+                    dict(question=roles["user"].content, answer=roles["assistant"].answer_json)
+                )
+            return pairs, total - len(pairs)
+
+    async def is_cancel_requested(self, turn_id: UUID) -> bool:
+        return (await self.turn(turn_id)).cancel_requested_at is not None
+
+    async def mark_recovery_unconfirmed(self, identities):
+        async with self.sessions() as session, session.begin():
+            await session.execute(
+                update(ViewerTurnModel)
+                .where(
+                    ViewerTurnModel.id.in_([UUID(x) for x in identities]),
+                    ViewerTurnModel.status == "failed",
+                )
+                .values(
+                    error_retryable=False,
+                    error_message="中断前の実行停止を確認できないため、新しい処理を開始しません。",
+                )
+            )
+
+    async def set_running(self, turn_id: UUID) -> bool:
+        now = datetime.now(UTC)
+        async with self.sessions() as session, session.begin():
+            result = await session.execute(
+                update(ViewerTurnModel)
+                .where(
+                    ViewerTurnModel.id == turn_id,
+                    ViewerTurnModel.status == "queued",
+                    ViewerTurnModel.cancel_requested_at.is_(None),
+                )
+                .values(
+                    status="running",
+                    current_phase="preparing_snapshot",
+                    started_at=now,
+                    updated_at=now,
+                )
+            )
+            return result.rowcount == 1
+
+    async def set_phase(self, turn_id: UUID, phase: str, **values) -> bool:
+        allowed = {"codex_thread_id", "codex_turn_id", "history_truncated_pairs"}
+        if set(values) - allowed:
+            raise ValueError("invalid_phase_values")
+        async with self.sessions() as session, session.begin():
+            result = await session.execute(
+                update(ViewerTurnModel)
+                .where(ViewerTurnModel.id == turn_id, ViewerTurnModel.status == "running")
+                .values(current_phase=phase, updated_at=datetime.now(UTC), **values)
+            )
+            return result.rowcount == 1
+
+    async def finish(
+        self, turn_id: UUID, status: str, *, code: str | None = None, stopped: bool = True
+    ) -> bool:
+        from backend.app.conversations.failures import FAILURES
+
+        if status not in {"failed", "cancelled"} or status == "failed" and code not in FAILURES:
+            raise ValueError("invalid_terminal")
+        detail, retryable = FAILURES[code] if code else (None, None)
+        if not stopped:
+            status = "failed"
+            code = code or "CODEX_UNAVAILABLE"
+            detail = FAILURES[code][0] + " 実行停止を確認できないため、新しい処理を開始しません。"
+            retryable = False
+        now = datetime.now(UTC)
+        async with self.sessions() as session, session.begin():
+            result = await session.execute(
+                update(ViewerTurnModel)
+                .where(ViewerTurnModel.id == turn_id, ViewerTurnModel.status.in_(ACTIVE))
+                .values(
+                    status=status,
+                    current_phase="done",
+                    completed_at=now,
+                    updated_at=now,
+                    error_code=code,
+                    error_message=detail,
+                    error_retryable=retryable,
+                )
+            )
+            return result.rowcount == 1
+
+    async def save_answer(self, turn_id: UUID, answer, safety_check) -> bool:
+        async with self.sessions() as session, session.begin():
+            identity = (
+                await session.execute(
+                    select(
+                        ViewerTurnModel.repository_id,
+                        ConversationModel.viewer_id,
+                        ViewerTurnModel.conversation_id,
+                    )
+                    .join(ConversationModel)
+                    .where(ViewerTurnModel.id == turn_id)
+                )
+            ).first()
+            if identity is None:
+                return False
+            await session.get(RepositoryModel, identity[0], with_for_update=True)
+            viewer = await session.get(ViewerModel, identity[1], with_for_update=True)
+            conversation = await session.get(ConversationModel, identity[2], with_for_update=True)
+            turn = await session.get(ViewerTurnModel, turn_id, with_for_update=True)
+            if turn is None or turn.status != "running" or turn.cancel_requested_at is not None:
+                return False
+            if (
+                viewer is None
+                or viewer.content_revision != conversation.viewer_revision
+                or viewer.commit_sha != conversation.commit_sha
+                or viewer.repository_id != turn.repository_id
+            ):
+                from backend.app.conversations.failures import QaRunError
+
+                raise QaRunError("VIEWER_CHANGED")
+            safety_check()
+            now = datetime.now(UTC)
+            session.add(
+                MessageModel(
+                    id=turn.assistant_message_id,
+                    turn_id=turn.id,
+                    role="assistant",
+                    content=answer.body,
+                    answer_json=answer.model_dump(),
+                    created_at=now,
+                )
+            )
+            turn.status, turn.current_phase = "completed", "done"
+            turn.completed_at = turn.updated_at = conversation.updated_at = now
+            await session.flush()
+            safety_check()
+            return True

@@ -27,6 +27,7 @@ from backend.app.codex import (
 )
 from backend.app.codex.client import rpc_trace_id
 from backend.app.conversations.errors import QaError
+from backend.app.conversations.runner import QaRunner
 from backend.app.conversations.service import ConversationService
 from backend.app.conversations.store import ConversationStore
 from backend.app.db import Database
@@ -101,17 +102,27 @@ def create_app(config: Settings | None = None, codex: CodexAppServer | None = No
         SourceStore(database.sessions), workspace, operation_runner, app_settings
     )
     snapshot_service = SnapshotService(workspace, operation_runner, app_settings)
-    # No execution adapter until P3-02/03: even QA_ENABLED=true cannot enqueue work.
+    qa_runner = QaRunner(
+        codex_client,
+        conversation_store,
+        app_settings,
+        snapshot_service,
+        source_service,
+        operation_runner,
+        generation_runner.semaphore,
+    )
     conversation_service = ConversationService(
         conversation_store,
         operation_runner,
         app_settings,
+        execution=qa_runner,
         revision_check=source_service.verify_revision,
     )
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
         cleanup_task: asyncio.Task[None] | None = None
+        qa_cleanup_task: asyncio.Task[None] | None = None
         app.state.settings = app_settings
         app.state.codex = codex_client
         app.state.auth_service = AuthService(codex_client, app_settings)
@@ -123,13 +134,18 @@ def create_app(config: Settings | None = None, codex: CodexAppServer | None = No
         app.state.conversation_service = conversation_service
         app.state.source_service = source_service
         app.state.snapshot_service = snapshot_service
+        app.state.qa_runner = qa_runner
         workspace.prepare()
-        await codex_client.start()
+        recovery = await qa_runner.recover()
+        if not recovery["blocked"]:
+            await codex_client.start()
         try:
             await repository_service.recover_interrupted()
             await generation_service.recover_interrupted()
             await conversation_store.recover_interrupted()
-            await generation_service.reconcile_refs()
+            await conversation_store.mark_recovery_unconfirmed(recovery["blocked"])
+            if not recovery["blocked"]:
+                await generation_service.reconcile_refs()
             try:
                 await generation_store.cleanup_terminal(app_settings.generation_job_retention_days)
             except SQLAlchemyError as exc:
@@ -138,14 +154,26 @@ def create_app(config: Settings | None = None, codex: CodexAppServer | None = No
                 _generation_cleanup_loop(generation_store, app_settings),
                 name="generation-job-cleanup",
             )
+
+            async def prune_qa_events():
+                while True:
+                    await asyncio.sleep(30)
+                    qa_runner.prune()
+
+            qa_cleanup_task = asyncio.create_task(prune_qa_events(), name="qa-event-cleanup")
             yield
         finally:
+            if qa_cleanup_task:
+                qa_cleanup_task.cancel()
+                await asyncio.gather(qa_cleanup_task, return_exceptions=True)
             if cleanup_task:
                 cleanup_task.cancel()
                 await asyncio.gather(cleanup_task, return_exceptions=True)
             await operation_runner.shutdown()
-            await database.close()
-            await codex_client.stop()
+            try:
+                await codex_client.stop()
+            finally:
+                await database.close()
 
     app = FastAPI(title="RepoSpec Viewer API", version="0.1.0", lifespan=lifespan)
     app.add_middleware(

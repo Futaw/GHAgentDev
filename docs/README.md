@@ -111,7 +111,7 @@ Phase 2の生成・検証・保存はPR #24でmainへマージ済みである。
 - 参照ファイル・行範囲の表示
 - Source Code Viewer
 
-[Phase 3詳細設計v1.3](./phase-3-detailed-design.md)に、版別Conversation、固定Commitのsnapshot、参照IDによるSource取得、右ペイン/タブの2方式とDB cascade削除を定義した。Phase 2と共通のSchema生成、JSONL受信・停止確認、失敗分類を引き継ぐ。データモデルや画面構成への変更はない。[P3-00の方式検証](./verification/2026-11-29-phase-3-p300.md)では、固定Commit snapshot、QaAnswerの実Turn受理、本文の逐次抽出とsnapshot cwdの安全検査を確認した。続く[P3-01](./verification/2026-11-30-phase-3-p301.md)で3テーブル、履歴RESTと受付・中止・再試行の内部契約を追加した。[P3-02](./verification/2026-11-30-phase-3-p302.md)で旧ref保持/復旧、Source API、本体snapshotと横断排他を追加した。実行runnerと画面は未接続で新規Q&Aは無効のまま。Phase 3全体は未完了である。
+[Phase 3詳細設計v1.3](./phase-3-detailed-design.md)に、版別Conversation、固定Commitのsnapshot、参照IDによるSource取得、右ペイン/タブの2方式とDB cascade削除を定義した。Phase 2と共通のSchema生成、JSONL受信・停止確認、失敗分類を引き継ぐ。データモデルや画面構成への変更はない。[P3-00の方式検証](./verification/2026-11-29-phase-3-p300.md)では、固定Commit snapshot、QaAnswerの実Turn受理、本文の逐次抽出とsnapshot cwdの安全検査を確認した。続く[P3-01](./verification/2026-11-30-phase-3-p301.md)で3テーブル、履歴RESTと受付・中止・再試行の内部契約を追加した。[P3-02](./verification/2026-11-30-phase-3-p302.md)で旧ref保持/復旧、Source API、本体snapshotと横断排他を追加した。[P3-03](./verification/2026-12-05-phase-3-p303.md)で本体runner、検証済み回答の保存、中止、SSEと起動回復を接続した。自動試験は成功したが、現在のモデル設定が実Turnで未対応と判定されたため、実回答の保存検証は未完了である。画面は未接続、新規Q&Aは無効のまま。P3-03の実モデル検証とPhase 3全体は未完了である。
 
 ### Phase 4: 品質と運用
 

@@ -55,6 +55,7 @@ def test_key_order_nested_body_and_non_answer_events():
         stream.event("item/agentMessage/delta", dict(itemId="a", delta=json.dumps(value)))
         == value["body"]
     )
+    stream.event("item/completed", item(text=json.dumps(value)))
     assert stream.finish().body == value["body"]
 
 
@@ -94,6 +95,7 @@ def test_ambiguous_null_items_partial_answer_and_limits():
                 stream.event(
                     "item/agentMessage/delta", dict(itemId=str(index), delta=json.dumps(answer()))
                 )
+                stream.event("item/completed", item(str(index), phase, text=json.dumps(answer())))
             stream.finish()
     stream = AnswerItems()
     stream.event("item/started", item())
