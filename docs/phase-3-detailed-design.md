@@ -2,7 +2,7 @@
 
 - 文書バージョン: v1.3
 - 更新日: 2026-11-30
-- ステータス: P3-00検証済み、P3-01の永続化・受付契約を実装。Q&A無効、P3-02以降とPhase 3全体は未完了
+- ステータス: P3-00検証済み、P3-01/02実装済み。Q&A無効、P3-03以降とPhase 3全体は未完了
 - 実装基準: Phase 2完了記録を含むmain `ae4102b`
 
 本文書は、Viewerを読みながら追加質問し、回答の根拠を生成元Commitのソースで確認するための契約を定める。[概要仕様](./README.md)、[フロントエンド仕様](./frontend-spec.md)、[バックエンド仕様](./backend-spec.md)のPhase 3を具体化する。Phase 0 Chatは既存の一時Sessionのまま維持する。
@@ -444,9 +444,11 @@ blob上限は既存`viewer_source_max_file_bytes`（2MiB）を共用する。正
 
 P3-00では、上限付きGit object読出しでのsnapshotと、既存依存の`pydantic_core.from_json(allow_partial="trailing-strings")`による本文抽出を確認した。送信用QaAnswer Schemaの実Turn受理、snapshot cwdの安全検査、`final_answer` Itemの逐次本文も確認した。[方式検証記録](./verification/2026-11-29-phase-3-p300.md)に採用方法と未実施範囲を記載する。検証コードは`backend/scripts/`だけに置き、通常アプリへは接続しない。
 
-P3-01では3テーブル、履歴REST、受付の内部transaction、idempotency、中止・再試行と起動回復を実装した。[P3-01検証記録](./verification/2026-11-30-phase-3-p301.md)に範囲を記載する。実行adapterは未接続であり、`QA_ENABLED=true`だけでは新規質問を受け付けない。ref保持・Source・横断排他とrunner/SSEはP3-02/03で接続する。
+P3-01では3テーブル、履歴REST、受付の内部transaction、idempotency、中止・再試行と起動回復を実装した。[P3-01検証記録](./verification/2026-11-30-phase-3-p301.md)に範囲を記載する。実行adapterは未接続であり、`QA_ENABLED=true`だけでは新規質問を受け付けない。P3-02でref保持・Source API・snapshot・横断排他を接続した。runner/SSEはP3-03で接続する。
 
-P3-00の結果を引き継ぎ、P3-01までを実装した。後続は最新mainから別の`codex/`ブランチとPRで進める。P3-01の受付は後続処理がつながるまでQA_DISABLEDで拒否し、偽の成功や動かないqueued行を公開しない。P3-02のref/reconcile/削除/排他の変更は一体で取り込む。既存Phase 0 Chatの設計を書き換えず、共通部品変更だけ回帰確認する。
+P3-02では旧refの条件付き保持・欠落復元・削除失敗時の復旧、参照ID限定Source API、上限付き共通Git helper、本体snapshot、共通処理lockと短いGit保護lockを実装した。[P3-02検証記録](./verification/2026-11-30-phase-3-p302.md)に自動試験・実PostgreSQL・本体snapshotの実CLI試験を分けて記載する。snapshot回収の停止証拠との接続と実Q&A runnerはP3-03へ残す。
+
+P3-00の結果を引き継ぎ、P3-02までを実装した。後続は最新mainから別の`codex/`ブランチとPRで進める。P3-01の受付は後続処理がつながるまでQA_DISABLEDで拒否し、偽の成功や動かないqueued行を公開しない。P3-02のref/reconcile/削除/排他の変更は一体で取り込む。既存Phase 0 Chatの設計を書き換えず、共通部品変更だけ回帰確認する。
 
 ## 14. テスト設計
 
@@ -474,7 +476,7 @@ P3-00の結果を引き継ぎ、P3-01までを実装した。後続は最新main
 
 ## 15. 実装の完了条件
 
-以下はPhase 3全体の完了条件であり、P3-00の方式検証だけでは達成しない。アプリへの統合・保存・UIでの受入確認は未実施である。
+以下はPhase 3全体の完了条件であり、P3-00の方式検証だけでは達成しない。Q&A実行・回答保存・UIでの受入確認は未実施である。
 
 1. 現在版への質問、回答の逐次表示、確定回答と参照の永続保存が通常UIから動く。
 2. reload・Route往復・SSE再接続で実行状態を取り直せ、質問の二重実行やdelta重複が起きない。

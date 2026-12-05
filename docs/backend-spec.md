@@ -402,7 +402,7 @@ POST /api/viewer-turns/{turn_id}/retry
 - Repositoryの現在CommitがViewer Commitと違う場合は、回答対象Commitを明確にする
 - User/Assistant MessageはアプリDBに保存し、App Serverだけを履歴の正本にしない
 
-Q&A回答はplain textの本文、`source_references`、limitationsを分離した構造化出力とする。暫定本文だけを逐次配信し、検証成功時だけassistant MessageとTurn完了を同じtransactionで保存する。履歴のCommitは既存のViewer版別refを再利用して保持し、Conversation用refは新設しない。Viewer削除時は実行中でないことをServiceで確認し、所有するConversation→ViewerTurn→MessageをDB cascadeで削除する。API、DB制約、処理排他、安全設定と有効化条件は[Phase 3詳細設計](./phase-3-detailed-design.md)に定める。P3-01の永続化と履歴REST、受付の内部契約まで実装済みである。実行adapterは未接続で、新規質問・再試行はQA_DISABLEDのまま。ref保持・Source・横断排他はP3-02、runner/SSEはP3-03で接続する。
+Q&A回答はplain textの本文、`source_references`、limitationsを分離した構造化出力とする。暫定本文だけを逐次配信し、検証成功時だけassistant MessageとTurn完了を同じtransactionで保存する。履歴のCommitは既存のViewer版別refを再利用して保持し、Conversation用refは新設しない。Viewer削除時は実行中でないことをServiceで確認し、所有するConversation→ViewerTurn→MessageをDB cascadeで削除する。API、DB制約、処理排他、安全設定と有効化条件は[Phase 3詳細設計](./phase-3-detailed-design.md)に定める。P3-01の永続化と履歴REST、受付の内部契約まで実装済みである。実行adapterは未接続で、新規質問・再試行はQA_DISABLEDのまま。P3-02でref保持・復旧、Source API、snapshotと横断排他まで実装した。runner/SSEはP3-03で接続する。
 
 ## 9. Source Code API
 

@@ -14,6 +14,7 @@ class WorkspaceResolver:
         self.root = root.resolve()
         self.repositories_root = self.root / "repositories"
         self.staging_root = self.root / "staging"
+        self.snapshots_root = self.root / "qa-snapshots"
         self.empty_hooks = self.root / "empty-hooks"
         self.empty_gitconfig = self.root / "empty-gitconfig"
 
@@ -24,6 +25,18 @@ class WorkspaceResolver:
             path.mkdir(parents=True, exist_ok=True)
             self._assert_direct_child_or_root(path)
         self.empty_gitconfig.touch(exist_ok=True)
+        if self.snapshots_root.is_symlink():
+            raise UnsafeWorkspaceError("Invalid snapshot root")
+        self.snapshots_root.mkdir(mode=0o700, exist_ok=True)
+
+    def snapshot_path(self, turn_id: UUID) -> Path:
+        if not isinstance(turn_id, UUID) or self.snapshots_root.is_symlink():
+            raise UnsafeWorkspaceError("Invalid snapshot identity or root")
+        path = self.snapshots_root / str(turn_id)
+        self._assert_child(path, self.snapshots_root)
+        if path.is_symlink():
+            raise UnsafeWorkspaceError("Invalid snapshot path")
+        return path
 
     def repository_path(self, workspace_key: str) -> Path:
         if str(UUID(workspace_key)) != workspace_key:
@@ -42,7 +55,12 @@ class WorkspaceResolver:
             path = self.repository_path(workspace_key)
         except (ValueError, UnsafeWorkspaceError):
             return False
-        return path.is_dir() and not path.is_symlink() and (path / ".git").is_dir()
+        return (
+            path.is_dir()
+            and not path.is_symlink()
+            and (path / ".git").is_dir()
+            and not (path / ".git").is_symlink()
+        )
 
     def remove_invalid_repository(self, workspace_key: str) -> None:
         path = self.repository_path(workspace_key)

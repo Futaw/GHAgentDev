@@ -19,7 +19,7 @@ GitHub RepositoryのソースコードをCodex App Serverで調査し、読み�
 
 Viewerの生成・保存・再生成・中止・削除を実装し、ローカル環境でPhase 2の完了確認を行いました。[検証結果と対象範囲](docs/verification/2026-11-09-phase-2-acceptance.md)を参照してください。
 
-Phase 3のViewer内Q&AとSource Code Viewerは[詳細設計v1.3](docs/phase-3-detailed-design.md)にまとめています。既存の版別refの再利用、参照IDによるソース表示、2方式の画面構成に加え、Phase 2と共通のSchema・JSONL受信・失敗分類を使います。[P3-00の方式検証](docs/verification/2026-11-29-phase-3-p300.md)は完了し、snapshotとQaAnswerの実Turnを確認しました。[P3-01](docs/verification/2026-11-30-phase-3-p301.md)で永続化と履歴API、受付の内部契約を追加しました。実行処理は未接続で、新規Q&Aは無効のままです。
+Phase 3のViewer内Q&AとSource Code Viewerは[詳細設計v1.3](docs/phase-3-detailed-design.md)にまとめています。既存の版別refの再利用、参照IDによるソース表示、2方式の画面構成に加え、Phase 2と共通のSchema・JSONL受信・失敗分類を使います。[P3-00の方式検証](docs/verification/2026-11-29-phase-3-p300.md)は完了し、snapshotとQaAnswerの実Turnを確認しました。[P3-01](docs/verification/2026-11-30-phase-3-p301.md)で永続化と履歴API、受付の内部契約を追加しました。[P3-02](docs/verification/2026-11-30-phase-3-p302.md)ではCommit保持・Source API・snapshot・横断排他を実装しました。実行runnerと画面は未接続で、新規Q&Aは無効のままです。
 
 ## 必要な環境
 

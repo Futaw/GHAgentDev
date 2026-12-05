@@ -92,7 +92,11 @@ async def test_cancel_with_unconfirmed_stop_is_failed_not_cancelled(tmp_path, ca
     store = SimpleNamespace(
         set_running=AsyncMock(return_value=True),
         require_utf8=AsyncMock(),
-        get_job=AsyncMock(return_value=SimpleNamespace(commit_sha="fixture", status="running")),
+        get_job=AsyncMock(
+            return_value=SimpleNamespace(
+                commit_sha="fixture", status="running", repository_id=uuid4()
+            )
+        ),
         mark_terminal=AsyncMock(return_value=True),
     )
     codex = SimpleNamespace(add_notification_handler=lambda handler: None)

@@ -21,6 +21,7 @@ from backend.app.generation.security import (
     GenerationSecurityError,
 )
 from backend.app.generation.store import GenerationDatabaseEncodingError, GenerationStore
+from backend.app.repositories.service import RepositoryOperationRunner
 from backend.app.settings import Settings
 from backend.app.viewers.document import (
     canonical_document_json,
@@ -28,6 +29,7 @@ from backend.app.viewers.document import (
     viewer_document_json_schema,
 )
 from backend.app.viewers.git_refs import (
+    GitRefError,
     ViewerGitRefs,
     generation_ref,
     viewer_revision_ref,
@@ -67,6 +69,7 @@ class GenerationRunner:
         self.codex = codex
         self.store = store
         self.settings = settings
+        self.operations = RepositoryOperationRunner()
         self.refs = ViewerGitRefs(settings.git_executable)
         self.sources = SourceReferenceValidator(
             settings.git_executable, settings.viewer_source_max_file_bytes
@@ -127,15 +130,18 @@ class GenerationRunner:
         temporary_ref = generation_ref(job_id)
         new_ref: str | None = None
         operation = "preparing_repository"
+        repository_id = None
         try:
             await self.store.require_utf8()
             await events.publish("job.started", {"job_id": str(job_id), "status": "running"})
             job = await self._job(job_id)
-            if await self.refs.resolve(str(repository_path), "HEAD") != job.commit_sha:
-                raise GenerationRunError(
-                    "GENERATION_FAILED", "RepositoryのCommitが変更されました。", True
-                )
-            await self.refs.create(str(repository_path), temporary_ref, job.commit_sha)
+            repository_id = job.repository_id
+            async with self.operations.git_objects_lock(repository_id):
+                if await self.refs.resolve(str(repository_path), "HEAD") != job.commit_sha:
+                    raise GenerationRunError(
+                        "GENERATION_FAILED", "RepositoryのCommitが変更されました。", True
+                    )
+                await self.refs.create(str(repository_path), temporary_ref, job.commit_sha)
             operation = "generating_document"
             document = await asyncio.wait_for(
                 self._generate(job, repository_path),
@@ -182,7 +188,6 @@ class GenerationRunner:
             revision = (current.base_viewer_revision or 0) + 1
             new_ref = viewer_revision_ref(viewer_id, revision)
             operation = "creating_viewer_ref"
-            await self.refs.create(str(repository_path), new_ref, current.commit_sha)
             now = current.updated_at
             viewer = ViewerModel(
                 id=viewer_id,
@@ -211,15 +216,29 @@ class GenerationRunner:
                 viewer,
                 current.base_viewer_revision,
                 safety_check=self.inspections[job_id].assert_current,
+                ref_guard=self.operations.git_objects_lock(repository_id),
+                create_ref=lambda: self.refs.create(
+                    str(repository_path), new_ref, current.commit_sha
+                ),
             )
             if not saved:
                 raise GenerationRunError("VIEWER_CHANGED", "Viewerの状態が変更されました。", True)
             operation = "cleaning_generation_ref"
-            await self.refs.delete(str(repository_path), temporary_ref)
-            if current.base_viewer_revision:
-                await self.refs.delete(
-                    str(repository_path),
-                    viewer_revision_ref(viewer_id, current.base_viewer_revision),
+            try:
+                async with self.operations.git_objects_lock(repository_id):
+                    await self.refs.delete(str(repository_path), temporary_ref)
+                    if current.base_viewer_revision and not await self.store.has_conversation(
+                        viewer_id, current.base_viewer_revision
+                    ):
+                        await self.refs.delete(
+                            str(repository_path),
+                            viewer_revision_ref(viewer_id, current.base_viewer_revision),
+                        )
+            except GitRefError:
+                # The DB commit is already confirmed. Keep completed and let
+                # reconciliation collect orphan refs; do not emit job.failed.
+                LOGGER.warning(
+                    "Generation ref cleanup deferred job_id=%s trace_id=%s", job_id, job_id
                 )
             await events.publish(
                 "job.completed", {"job_id": str(job_id), "viewer_id": str(viewer_id)}
@@ -293,10 +312,17 @@ class GenerationRunner:
                     await self._discard_connection_safely(job_id)
             if inspection and inspection.thread_id:
                 self.captures.pop(inspection.thread_id, None)
-            await self.refs.delete(str(repository_path), temporary_ref)
-            terminal = await self.store.get_job(job_id)
-            if new_ref and terminal and terminal.status != "completed":
-                await self.refs.delete(str(repository_path), new_ref)
+            try:
+                if repository_id is not None:
+                    async with self.operations.git_objects_lock(repository_id):
+                        await self.refs.delete(str(repository_path), temporary_ref)
+                        terminal = await self.store.get_job(job_id)
+                        if new_ref and terminal and terminal.status != "completed":
+                            await self.refs.delete(str(repository_path), new_ref)
+            except GitRefError:
+                LOGGER.warning(
+                    "Generation ref cleanup deferred job_id=%s trace_id=%s", job_id, job_id
+                )
             self.tasks.pop(job_id, None)
             self.cleanup_failures.discard(job_id)
 

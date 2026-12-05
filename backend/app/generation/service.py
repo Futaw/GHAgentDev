@@ -17,9 +17,12 @@ from backend.app.generation.models import (
 from backend.app.generation.runner import GenerationRunner
 from backend.app.generation.store import GenerationReservationError, GenerationStore
 from backend.app.repositories.models import RepositoryStatus
-from backend.app.repositories.service import RepositoryOperationRunner, RepositoryService
+from backend.app.repositories.service import (
+    RepositoryBusyError,
+    RepositoryOperationRunner,
+    RepositoryService,
+)
 from backend.app.settings import Settings
-from backend.app.viewers.git_refs import viewer_revision_ref
 from backend.app.viewers.options import (
     DENSITIES,
     DETAIL_LEVELS,
@@ -81,6 +84,7 @@ class GenerationService:
         self.operation_runner = operation_runner
         self.runner = runner
         self.settings = settings
+        self.runner.operations = operation_runner
 
     async def list_viewers(self, repository_id: UUID) -> list[ViewerModel]:
         await self.repositories.get(repository_id)
@@ -222,16 +226,26 @@ class GenerationService:
 
     async def delete(self, viewer_id: UUID) -> None:
         viewer = await self.get_viewer(viewer_id)
-        if await self.store.has_active_viewer_job(viewer_id):
-            raise ViewerBusyError("Viewerの再生成中は削除できません。")
-        repository = await self.repositories.get(viewer.repository_id)
-        path = self.repositories.workspace.repository_path(repository.workspace_key)
         try:
-            await self.runner.refs.delete_viewer(str(path), viewer.id)
-            if not await self.store.delete_viewer(viewer.id):
-                raise ViewerNotFoundError("Viewerが見つかりません。")
+            async with self.operation_runner.exclusive(viewer.repository_id):
+                repository = await self.repositories.get(viewer.repository_id)
+                path = str(self.repositories.workspace.repository_path(repository.workspace_key))
+
+                async def restore():
+                    expected = await self.store.retained_refs(repository.id, viewer.id)
+                    await self.runner.refs.restore(path, expected)
+
+                if not await self.store.delete_viewer(
+                    viewer.id,
+                    ref_guard=self.operation_runner.git_objects_lock(repository.id),
+                    delete_refs=lambda: self.runner.refs.delete_viewer(path, viewer.id),
+                    restore_refs=restore,
+                ):
+                    raise ViewerNotFoundError("Viewerが見つかりません。")
         except ViewerNotFoundError:
             raise
+        except (GenerationReservationError, RepositoryBusyError) as exc:
+            raise ViewerBusyError("Repositoryの処理中はViewerを削除できません。") from exc
         except Exception as exc:
             raise ViewerDeleteError("Viewerを削除できませんでした。") from exc
 
@@ -242,7 +256,8 @@ class GenerationService:
             if job:
                 repository = await self.repositories.get(job.repository_id)
                 path = self.repositories.workspace.repository_path(repository.workspace_key)
-                await self.runner.refs.delete(str(path), f"refs/repospec/generation/{job_id}")
+                async with self.operation_runner.git_objects_lock(repository.id):
+                    await self.runner.refs.delete(str(path), f"refs/repospec/generation/{job_id}")
         return len(ids)
 
     async def reconcile_refs(self) -> int:
@@ -251,13 +266,14 @@ class GenerationService:
         for repository in await self.repositories.list():
             if not self.repositories.workspace.is_valid_repository(repository.workspace_key):
                 continue
-            viewers = await self.store.list_viewers(repository.id)
-            expected = {
-                viewer_revision_ref(viewer.id, viewer.content_revision) for viewer in viewers
-            }
-            path = self.repositories.workspace.repository_path(repository.workspace_key)
+            path = str(self.repositories.workspace.repository_path(repository.workspace_key))
             try:
-                stale = await self.runner.refs.reconcile(str(path), expected)
+                async with self.operation_runner.exclusive(repository.id):
+                    async with self.operation_runner.git_objects_lock(repository.id):
+                        expected = await self.store.retained_refs(repository.id)
+                        await self.runner.refs.restore(path, expected)
+                        stale = await self.runner.refs.reconcile(path, set(expected))
+                        removed += len(stale)
             except Exception as exc:
                 LOGGER.warning(
                     "Viewer Git ref reconciliation failed: %s",
@@ -265,7 +281,6 @@ class GenerationService:
                     extra={"repository_id": str(repository.id)},
                 )
                 continue
-            removed += len(stale)
         return removed
 
     def _enabled(self) -> None:
@@ -283,9 +298,10 @@ class GenerationService:
     async def _persist_and_schedule(
         self, job: GenerationJobModel, workspace_key: str, github_url: str
     ) -> GenerationJobModel:
-        await self.runner.inspect_security()
         try:
-            await self.store.create_job(job)
+            async with self.operation_runner.exclusive(job.repository_id):
+                await self.runner.inspect_security()
+                await self.store.create_job(job)
         except GenerationReservationError as exc:
             raise GenerationAlreadyRunningError("Repositoryの別の処理が実行中です。") from exc
         except IntegrityError as exc:

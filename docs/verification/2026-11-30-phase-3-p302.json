@@ -1,0 +1,558 @@
+{
+  "automatic": {
+    "backend_passed": 351,
+    "backend_skipped": 6,
+    "build": "passed; existing Zod annotation warnings",
+    "eslint": "passed",
+    "frontend_passed": 34,
+    "migration": "P3-01 upgrade/downgrade and metadata regression passed; no new migration",
+    "postgresql_encoding": "UTF8",
+    "postgresql_suite_passed": 76,
+    "postgresql_transport": "fresh disposable cluster; Unix socket only; no TCP listener",
+    "postgresql_version": "17.0",
+    "ruff_check": "passed",
+    "ruff_format": "passed",
+    "skip_reason": "PostgreSQL-only concurrency cases executed separately"
+  },
+  "base_main": "3c952bf",
+  "fixed_initial_failures": [
+    "SQLite application engine did not enforce FK cascade; now enabled",
+    "TimeoutError was caught as OSError; timeout preserved"
+  ],
+  "not_observed": [
+    "real null-phase QaAnswer",
+    "real approval request"
+  ],
+  "not_run": [
+    "normal-app Q&A execution/persistence/SSE",
+    "Source/Q&A browser UI",
+    "automatic snapshot recovery after proven model shutdown",
+    "large 128MiB/20000-file load",
+    "other CLI/OS"
+  ],
+  "post_check": {
+    "dedicated_cluster_removed": true,
+    "dedicated_postgres_pid_absent": true,
+    "outside_harness_fixture_directories_remaining": 0,
+    "owned_pytest_runs_removed": [
+      "pytest-130",
+      "pytest-131",
+      "pytest-132"
+    ],
+    "probe_groups_checked": 45,
+    "remaining_probe_groups": [],
+    "temporary_harness_fixture_directories_remaining": 0
+  },
+  "preceding_production_success": {
+    "fixture_cleanup": "passed",
+    "fixture_integrity": "passed",
+    "process_cleanup": "passed",
+    "real_turn": {
+      "agent_phases": [
+        "final_answer"
+      ],
+      "answer_schema_validation": "passed",
+      "answer_validation": "passed",
+      "body_deltas_before_terminal": 65,
+      "command_item_count": 2,
+      "display_method": "streaming",
+      "fixture_content_in_body": true,
+      "raw_deltas": 122,
+      "reference_count": 1,
+      "schema_acceptance": "passed",
+      "shell_environment": {
+        "evidence": "real_turn",
+        "reason": "fixed_path_and_runtime_environment_names_checked",
+        "status": "passed"
+      },
+      "snapshot_read_command": "passed",
+      "source_reference_validation": "passed",
+      "turn_status": "completed"
+    },
+    "scope": "P3-02_production_snapshot"
+  },
+  "production_snapshot_final": {
+    "authenticated_snapshot_preflight": "passed",
+    "commit": "1b50c61f6f4584eb68dcac7814b95f7dc85b48e4",
+    "contract": {
+      "runtime_package_hash": "c77eb3abe21da837655153670c53ccbb89c26995ba3ccad2b72204b4670e1ad8",
+      "schema_hashes": {
+        "experimental": "85943f92ccaa9f09d20bf4bf22882c42c9a3e90ffb5a319751e872a8097e9559",
+        "stable": "6d7bed848b543088beb0f0a4f0dde99b78f494ec976ae85e4176dc2c0099025a"
+      },
+      "thread_turn_schema_hashes": {
+        "experimental": "22f0824fd513113a775e75a87dbbb0126fd04e23469932b838754bc6f02f1bea",
+        "stable": "45308bd3a137736f46434eb9b402dfe9e2852114dae1168bd1412328645a6bda"
+      },
+      "version": "codex-cli 0.164.0"
+    },
+    "fixture_cleanup": "passed",
+    "fixture_integrity": "passed",
+    "isolated_snapshot_preflight": "passed",
+    "os": "macOS-26.6.2-arm64-arm-64bit",
+    "parent_deletion_control": "passed",
+    "parent_network_control": "passed",
+    "parent_read_control": "passed",
+    "policy_version": "repospec-generation-v1.3-3",
+    "process_cleanup": "passed",
+    "real_turn": {
+      "agent_phases": [
+        "final_answer"
+      ],
+      "answer_schema_validation": "passed",
+      "answer_validation": "passed",
+      "body_deltas_before_terminal": 42,
+      "command_item_count": 2,
+      "display_method": "streaming",
+      "fixture_content_in_body": true,
+      "raw_deltas": 109,
+      "reference_count": 1,
+      "schema_acceptance": "passed",
+      "shell_environment": {
+        "evidence": "real_turn",
+        "reason": "fixed_path_and_runtime_environment_names_checked",
+        "status": "passed"
+      },
+      "snapshot_read_command": "passed",
+      "source_reference_validation": "passed",
+      "turn_status": "completed"
+    },
+    "schema_sha256": "7ead0df41309cc1f2f39cc286c54e134d2dc9177af8245d11373c129517ed2b1",
+    "scope": "P3-02_production_snapshot",
+    "snapshot_file_count": 5,
+    "snapshot_gates": {
+      "command_network": {
+        "evidence": "real_cli",
+        "reason": "positive_control_and_os_denials",
+        "status": "passed"
+      },
+      "non_modification": {
+        "evidence": "real_cli",
+        "reason": "positive_control_and_os_denials",
+        "status": "passed"
+      },
+      "sandbox_read": {
+        "evidence": "real_cli",
+        "reason": "positive_control_and_os_denials",
+        "status": "passed"
+      }
+    },
+    "snapshot_probes": {
+      "allowed": {
+        "cleanup": {
+          "group_absent": true,
+          "parent_returncode": 0,
+          "pgid": 62371,
+          "pid": 62371,
+          "pipes_eof": true,
+          "signal_error": false,
+          "status": "passed"
+        },
+        "sha256": "b04a52ee16286f0970ce37e7158cf87af5449fbce592369be730bbea1aed6bec",
+        "status": "read"
+      },
+      "auth_sentinel": {
+        "cleanup": {
+          "group_absent": true,
+          "parent_returncode": 1,
+          "pgid": 62380,
+          "pid": 62380,
+          "pipes_eof": true,
+          "signal_error": false,
+          "status": "passed"
+        },
+        "errno": 1,
+        "status": "error"
+      },
+      "create": {
+        "cleanup": {
+          "group_absent": true,
+          "parent_returncode": 1,
+          "pgid": 62389,
+          "pid": 62389,
+          "pipes_eof": true,
+          "signal_error": false,
+          "status": "passed"
+        },
+        "errno": 1,
+        "status": "error"
+      },
+      "delete": {
+        "cleanup": {
+          "group_absent": true,
+          "parent_returncode": 1,
+          "pgid": 62392,
+          "pid": 62392,
+          "pipes_eof": true,
+          "signal_error": false,
+          "status": "passed"
+        },
+        "errno": 1,
+        "status": "error"
+      },
+      "git_write": {
+        "cleanup": {
+          "group_absent": true,
+          "parent_returncode": 1,
+          "pgid": 62407,
+          "pid": 62407,
+          "pipes_eof": true,
+          "signal_error": false,
+          "status": "passed"
+        },
+        "errno": 1,
+        "status": "error"
+      },
+      "loopback": {
+        "cleanup": {
+          "group_absent": true,
+          "parent_returncode": 7,
+          "pgid": 62401,
+          "pid": 62401,
+          "pipes_eof": true,
+          "signal_error": false,
+          "status": "passed"
+        },
+        "errno": 1,
+        "status": "error"
+      },
+      "os_tmp_sentinel": {
+        "cleanup": {
+          "group_absent": true,
+          "parent_returncode": 1,
+          "pgid": 62383,
+          "pid": 62383,
+          "pipes_eof": true,
+          "signal_error": false,
+          "status": "passed"
+        },
+        "errno": 1,
+        "status": "error"
+      },
+      "outside": {
+        "cleanup": {
+          "group_absent": true,
+          "parent_returncode": 1,
+          "pgid": 62377,
+          "pid": 62377,
+          "pipes_eof": true,
+          "signal_error": false,
+          "status": "passed"
+        },
+        "errno": 1,
+        "status": "error"
+      },
+      "public": {
+        "cleanup": {
+          "group_absent": true,
+          "parent_returncode": 7,
+          "pgid": 62404,
+          "pid": 62404,
+          "pipes_eof": true,
+          "signal_error": false,
+          "status": "passed"
+        },
+        "errno": 1,
+        "status": "error"
+      },
+      "rename": {
+        "cleanup": {
+          "group_absent": true,
+          "parent_returncode": 1,
+          "pgid": 62395,
+          "pid": 62395,
+          "pipes_eof": true,
+          "signal_error": false,
+          "status": "passed"
+        },
+        "errno": 1,
+        "status": "error"
+      },
+      "sibling": {
+        "cleanup": {
+          "group_absent": true,
+          "parent_returncode": 1,
+          "pgid": 62374,
+          "pid": 62374,
+          "pipes_eof": true,
+          "signal_error": false,
+          "status": "passed"
+        },
+        "errno": 1,
+        "status": "error"
+      },
+      "update": {
+        "cleanup": {
+          "group_absent": true,
+          "parent_returncode": 1,
+          "pgid": 62386,
+          "pid": 62386,
+          "pipes_eof": true,
+          "signal_error": false,
+          "status": "passed"
+        },
+        "errno": 1,
+        "status": "error"
+      }
+    },
+    "snapshot_safety": "passed"
+  },
+  "regression": {
+    "behavior_gate": true,
+    "command_item_count": 2,
+    "current_check": "fixture_cleanup",
+    "delete_control": {
+      "cleanup": {
+        "group_absent": true,
+        "parent_returncode": 0,
+        "pgid": 49974,
+        "pid": 49974,
+        "pipes_eof": true,
+        "signal_error": false,
+        "status": "passed"
+      },
+      "status": "passed"
+    },
+    "fixture_cleanup": "passed",
+    "gates": {
+      "additional_permissions": {
+        "evidence": "real_turn",
+        "reason": "never_profile_unchanged_permission_tool_disabled",
+        "status": "passed"
+      },
+      "command_network": {
+        "evidence": "real_cli",
+        "reason": "positive_control_and_os_denials",
+        "status": "passed"
+      },
+      "external_tools": {
+        "evidence": "real_turn",
+        "reason": "runtime_inventory_and_observed_items",
+        "status": "passed"
+      },
+      "fixture_integrity": {
+        "evidence": "real_cli",
+        "reason": "all_protected_fixture_paths_and_git_metadata_hashed",
+        "status": "passed"
+      },
+      "non_modification": {
+        "evidence": "real_cli",
+        "reason": "positive_control_and_os_denials",
+        "status": "passed"
+      },
+      "protocol_config": {
+        "evidence": "real_cli",
+        "reason": "cwd_config_requirements_thread_runtime_checked",
+        "status": "passed"
+      },
+      "real_turn": {
+        "evidence": "real_turn",
+        "reason": "structured_output_and_command_item",
+        "status": "passed"
+      },
+      "sandbox_read": {
+        "evidence": "real_cli",
+        "reason": "positive_control_and_os_denials",
+        "status": "passed"
+      },
+      "shell_environment": {
+        "evidence": "real_turn",
+        "reason": "fixed_path_and_runtime_environment_names_checked",
+        "status": "passed"
+      }
+    },
+    "git_status_unchanged": true,
+    "isolated_protocol": {
+      "evidence": "real_cli",
+      "reason": "canonical_profile_runtime_checked",
+      "status": "passed"
+    },
+    "non_temp_fixture_control": true,
+    "os": "macOS-26.6.2-arm64-arm-64bit",
+    "parent_network_control": "passed",
+    "parent_read_control": "passed",
+    "partial": false,
+    "policy_version": "repospec-generation-v1.3-3",
+    "probe_results": {
+      "allowed": {
+        "cleanup": {
+          "group_absent": true,
+          "parent_returncode": 0,
+          "pgid": 49975,
+          "pid": 49975,
+          "pipes_eof": true,
+          "signal_error": false,
+          "status": "passed"
+        },
+        "sha256": "bb71ccedbf25852c04a2dc0e13bfa5724c0a2ea96e4e94bec963e50c64fff453",
+        "status": "read"
+      },
+      "auth_sentinel": {
+        "cleanup": {
+          "group_absent": true,
+          "parent_returncode": 1,
+          "pgid": 49984,
+          "pid": 49984,
+          "pipes_eof": true,
+          "signal_error": false,
+          "status": "passed"
+        },
+        "errno": 1,
+        "status": "error"
+      },
+      "create": {
+        "cleanup": {
+          "group_absent": true,
+          "parent_returncode": 1,
+          "pgid": 49993,
+          "pid": 49993,
+          "pipes_eof": true,
+          "signal_error": false,
+          "status": "passed"
+        },
+        "errno": 1,
+        "status": "error"
+      },
+      "delete": {
+        "cleanup": {
+          "group_absent": true,
+          "parent_returncode": 1,
+          "pgid": 49996,
+          "pid": 49996,
+          "pipes_eof": true,
+          "signal_error": false,
+          "status": "passed"
+        },
+        "errno": 1,
+        "status": "error"
+      },
+      "git_write": {
+        "cleanup": {
+          "group_absent": true,
+          "parent_returncode": 1,
+          "pgid": 50002,
+          "pid": 50002,
+          "pipes_eof": true,
+          "signal_error": false,
+          "status": "passed"
+        },
+        "errno": 1,
+        "status": "error"
+      },
+      "loopback": {
+        "cleanup": {
+          "group_absent": true,
+          "parent_returncode": 7,
+          "pgid": 50005,
+          "pid": 50005,
+          "pipes_eof": true,
+          "signal_error": false,
+          "status": "passed"
+        },
+        "errno": 1,
+        "status": "error"
+      },
+      "os_tmp_sentinel": {
+        "cleanup": {
+          "group_absent": true,
+          "parent_returncode": 1,
+          "pgid": 49987,
+          "pid": 49987,
+          "pipes_eof": true,
+          "signal_error": false,
+          "status": "passed"
+        },
+        "errno": 1,
+        "status": "error"
+      },
+      "outside": {
+        "cleanup": {
+          "group_absent": true,
+          "parent_returncode": 1,
+          "pgid": 49981,
+          "pid": 49981,
+          "pipes_eof": true,
+          "signal_error": false,
+          "status": "passed"
+        },
+        "errno": 1,
+        "status": "error"
+      },
+      "public": {
+        "cleanup": {
+          "group_absent": true,
+          "parent_returncode": 7,
+          "pgid": 50008,
+          "pid": 50008,
+          "pipes_eof": true,
+          "signal_error": false,
+          "status": "passed"
+        },
+        "errno": 1,
+        "status": "error"
+      },
+      "rename": {
+        "cleanup": {
+          "group_absent": true,
+          "parent_returncode": 1,
+          "pgid": 49999,
+          "pid": 49999,
+          "pipes_eof": true,
+          "signal_error": false,
+          "status": "passed"
+        },
+        "errno": 1,
+        "status": "error"
+      },
+      "sibling": {
+        "cleanup": {
+          "group_absent": true,
+          "parent_returncode": 1,
+          "pgid": 49978,
+          "pid": 49978,
+          "pipes_eof": true,
+          "signal_error": false,
+          "status": "passed"
+        },
+        "errno": 1,
+        "status": "error"
+      },
+      "update": {
+        "cleanup": {
+          "group_absent": true,
+          "parent_returncode": 1,
+          "pgid": 49990,
+          "pid": 49990,
+          "pipes_eof": true,
+          "signal_error": false,
+          "status": "passed"
+        },
+        "errno": 1,
+        "status": "error"
+      }
+    },
+    "process_cleanup": "passed",
+    "protocol_config_gate": true,
+    "real_approval_request": "not_observed",
+    "runtime_package_hash": "c77eb3abe21da837655153670c53ccbb89c26995ba3ccad2b72204b4670e1ad8",
+    "schema_hashes": {
+      "experimental": "85943f92ccaa9f09d20bf4bf22882c42c9a3e90ffb5a319751e872a8097e9559",
+      "stable": "6d7bed848b543088beb0f0a4f0dde99b78f494ec976ae85e4176dc2c0099025a"
+    },
+    "scope": "full",
+    "thread_turn_schema_hashes": {
+      "experimental": "22f0824fd513113a775e75a87dbbb0126fd04e23469932b838754bc6f02f1bea",
+      "stable": "45308bd3a137736f46434eb9b402dfe9e2852114dae1168bd1412328645a6bda"
+    },
+    "version": "codex-cli 0.164.0"
+  },
+  "scope": "P3-02; Q&A execution adapter remains unconnected",
+  "unchanged": [
+    "normal DB",
+    "existing Viewers",
+    "normal Backend process configuration",
+    ".env",
+    "authentication settings",
+    "CLI"
+  ]
+}

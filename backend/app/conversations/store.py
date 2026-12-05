@@ -92,6 +92,8 @@ class ConversationStore:
         digest: str,
         content: str,
         retry_of: UUID | None = None,
+        *,
+        revision_check=None,
     ):
         now = datetime.now(UTC)
         async with self.sessions() as session, session.begin():
@@ -155,6 +157,8 @@ class ConversationStore:
             )
             if not repository or repository.status != "ready" or active_qa or active_generation:
                 raise QaError("REPOSITORY_BUSY")
+            if revision_check:
+                await revision_check(viewer)
             if not conversation:
                 context = deepcopy(
                     {

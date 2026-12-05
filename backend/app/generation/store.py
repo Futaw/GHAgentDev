@@ -1,14 +1,17 @@
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
+from contextlib import nullcontext
 from datetime import UTC, datetime, timedelta
 from uuid import UUID
 
 from sqlalchemy import delete, exists, func, select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from backend.app.conversations.models import ConversationModel
 from backend.app.generation.models import GenerationJobModel, GenerationStatus, ViewerModel
 from backend.app.repositories.models import RepositoryModel, RepositoryStatus
+from backend.app.repositories.reservations import has_active_operation
 
 
 class GenerationReservationError(RuntimeError):
@@ -73,16 +76,7 @@ class GenerationStore:
 
     async def has_active_job(self, repository_id: UUID) -> bool:
         async with self.sessions() as session:
-            return bool(
-                await session.scalar(
-                    select(
-                        exists().where(
-                            GenerationJobModel.repository_id == repository_id,
-                            GenerationJobModel.status.in_(["queued", "running"]),
-                        )
-                    )
-                )
-            )
+            return await has_active_operation(session, repository_id)
 
     async def has_active_viewer_job(self, viewer_id: UUID) -> bool:
         async with self.sessions() as session:
@@ -118,16 +112,16 @@ class GenerationStore:
             )
             if repository is None or repository.status != RepositoryStatus.READY.value:
                 raise GenerationReservationError("Repository is not ready")
-            active_job = await session.scalar(
-                select(GenerationJobModel.id)
-                .where(
-                    GenerationJobModel.repository_id == job.repository_id,
-                    GenerationJobModel.status.in_(["queued", "running"]),
-                )
-                .limit(1)
-            )
-            if active_job is not None:
-                raise GenerationReservationError("Generation is already active")
+            if await has_active_operation(session, job.repository_id):
+                raise GenerationReservationError("Repository operation is already active")
+            if job.viewer_id is not None:
+                viewer = await session.get(ViewerModel, job.viewer_id, with_for_update=True)
+                if (
+                    viewer is None
+                    or viewer.repository_id != job.repository_id
+                    or viewer.content_revision != job.base_viewer_revision
+                ):
+                    raise GenerationReservationError("Viewer has changed")
             session.add(job)
             await session.commit()
             return job
@@ -227,9 +221,14 @@ class GenerationStore:
         base_revision: int | None,
         *,
         safety_check: Callable[[], None] | None = None,
+        ref_guard=None,
+        create_ref: Callable[[], Awaitable[None]] | None = None,
     ) -> bool:
         now = datetime.now(UTC)
         async with self.sessions() as session:
+            await session.get(RepositoryModel, viewer.repository_id, with_for_update=True)
+            if base_revision is not None:
+                await session.get(ViewerModel, viewer.id, with_for_update=True)
             job = await session.get(GenerationJobModel, job_id, with_for_update=True)
             if (
                 job is None
@@ -237,44 +236,47 @@ class GenerationStore:
                 or job.cancel_requested_at is not None
             ):
                 return False
-            if safety_check:
-                safety_check()
-            if base_revision is None:
-                session.add(viewer)
-                # The Job FK must not be updated before its Viewer exists.
-                # Both writes stay in this transaction and roll back together.
+            async with ref_guard if ref_guard is not None else nullcontext():
+                if create_ref:
+                    await create_ref()
+                if safety_check:
+                    safety_check()
+                if base_revision is None:
+                    session.add(viewer)
+                    # The Job FK must not be updated before its Viewer exists.
+                    # Both writes stay in this transaction and roll back together.
+                    await session.flush()
+                else:
+                    result = await session.execute(
+                        update(ViewerModel)
+                        .where(
+                            ViewerModel.id == viewer.id,
+                            ViewerModel.content_revision == base_revision,
+                        )
+                        .values(
+                            title=viewer.title,
+                            summary=viewer.summary,
+                            content_json=viewer.content_json,
+                            sanitized_html=viewer.sanitized_html,
+                            commit_sha=viewer.commit_sha,
+                            renderer_version=viewer.renderer_version,
+                            content_revision=base_revision + 1,
+                            updated_at=now,
+                        )
+                    )
+                    if result.rowcount != 1:
+                        await session.rollback()
+                        return False
+                job.viewer_id = viewer.id
+                job.status = GenerationStatus.COMPLETED.value
+                job.current_phase = "completed"
+                job.completed_at = now
+                job.updated_at = now
                 await session.flush()
-            else:
-                result = await session.execute(
-                    update(ViewerModel)
-                    .where(
-                        ViewerModel.id == viewer.id,
-                        ViewerModel.content_revision == base_revision,
-                    )
-                    .values(
-                        title=viewer.title,
-                        summary=viewer.summary,
-                        content_json=viewer.content_json,
-                        sanitized_html=viewer.sanitized_html,
-                        commit_sha=viewer.commit_sha,
-                        renderer_version=viewer.renderer_version,
-                        content_revision=base_revision + 1,
-                        updated_at=now,
-                    )
-                )
-                if result.rowcount != 1:
-                    await session.rollback()
-                    return False
-            job.viewer_id = viewer.id
-            job.status = GenerationStatus.COMPLETED.value
-            job.current_phase = "completed"
-            job.completed_at = now
-            job.updated_at = now
-            await session.flush()
-            if safety_check:
-                safety_check()
-            await session.commit()
-            return True
+                if safety_check:
+                    safety_check()
+                await session.commit()
+                return True
 
     async def update_appearance(
         self, viewer_id: UUID, theme_slug: str | None, density: str | None
@@ -291,11 +293,39 @@ class GenerationStore:
             await session.commit()
             return await session.get(ViewerModel, viewer_id) if result.rowcount else None
 
-    async def delete_viewer(self, viewer_id: UUID) -> bool:
+    async def delete_viewer(
+        self, viewer_id: UUID, *, ref_guard=None, delete_refs=None, restore_refs=None
+    ) -> bool:
         async with self.sessions() as session:
-            result = await session.execute(delete(ViewerModel).where(ViewerModel.id == viewer_id))
-            await session.commit()
-            return result.rowcount == 1
+            repository_id = await session.scalar(
+                select(ViewerModel.repository_id).where(ViewerModel.id == viewer_id)
+            )
+            if repository_id is None:
+                return False
+            repository = await session.get(RepositoryModel, repository_id, with_for_update=True)
+            viewer = await session.get(ViewerModel, viewer_id, with_for_update=True)
+            if viewer is None:
+                return False
+            if (
+                repository is None
+                or repository.status not in {"ready", "failed"}
+                or await has_active_operation(session, repository_id)
+            ):
+                raise GenerationReservationError("Repository operation is active")
+            async with ref_guard if ref_guard is not None else nullcontext():
+                try:
+                    if delete_refs:
+                        await delete_refs()
+                    result = await session.execute(
+                        delete(ViewerModel).where(ViewerModel.id == viewer_id)
+                    )
+                    await session.commit()
+                    return result.rowcount == 1
+                except BaseException:
+                    await session.rollback()
+                    if restore_refs:
+                        await restore_refs()
+                    raise
 
     async def recover_interrupted(self) -> list[UUID]:
         now = datetime.now(UTC)
@@ -333,3 +363,38 @@ class GenerationStore:
             )
             await session.commit()
             return result.rowcount
+
+    async def retained_refs(self, repository_id, viewer_id=None):
+        from backend.app.viewers.git_refs import viewer_revision_ref
+
+        async with self.sessions() as session:
+            query = select(ViewerModel).where(ViewerModel.repository_id == repository_id)
+            if viewer_id is not None:
+                query = query.where(ViewerModel.id == viewer_id)
+            viewers = list(await session.scalars(query))
+            expected = {
+                viewer_revision_ref(v.id, v.content_revision): v.commit_sha for v in viewers
+            }
+            conversations = await session.scalars(
+                select(ConversationModel).where(
+                    ConversationModel.viewer_id.in_([v.id for v in viewers])
+                )
+            )
+            for conversation in conversations:
+                ref = viewer_revision_ref(conversation.viewer_id, conversation.viewer_revision)
+                if ref in expected and expected[ref] != conversation.commit_sha:
+                    raise GenerationReservationError("Stored revision Commit mismatch")
+                expected[ref] = conversation.commit_sha
+            return expected
+
+    async def has_conversation(self, viewer_id, revision):
+        async with self.sessions() as session:
+            return (
+                await session.scalar(
+                    select(ConversationModel.id).where(
+                        ConversationModel.viewer_id == viewer_id,
+                        ConversationModel.viewer_revision == revision,
+                    )
+                )
+                is not None
+            )
