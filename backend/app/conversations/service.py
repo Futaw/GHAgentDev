@@ -15,11 +15,7 @@ from backend.app.settings import Settings
 
 
 class QaExecution(Protocol):
-    """P3-03 supplies readiness/ref/security checks and the real execution lifecycle.
-
-    No implementation is installed in P3-01. Tests inject a Fake explicitly.
-    The semaphore must be shared with Generation, never a new Q&A queue.
-    """
+    """Readiness and execution lifecycle, sharing Generation's semaphore."""
 
     semaphore: asyncio.Semaphore
 
@@ -73,7 +69,7 @@ class ConversationService:
                 and original.error_retryable
             ):
                 raise QaError("QA_RETRY_NOT_ALLOWED")
-        # A flag alone cannot expose a nonfunctional queue. No runtime is wired yet.
+        # Normal deployment stays disabled until the Phase 3 acceptance checks pass.
         if not self.settings.qa_enabled or self.execution is None:
             raise QaError("QA_DISABLED")
         await self.store.require_utf8()
@@ -98,12 +94,14 @@ class ConversationService:
         if replay:
             return turn, True
         try:
-            self.operations.schedule(
+            task = self.operations.schedule(
                 turn.repository_id,
                 lambda: self.execution.execute(turn.id),
                 gate=self.execution.semaphore,
                 should_run=lambda: self.store.is_queued(turn.id),
             )
+            if hasattr(self.execution, "register"):
+                self.execution.register(turn.id, task)
         except Exception:
             await self.store.fail_active(
                 turn.id, "QA_INTERRUPTED", "質問の処理を開始できませんでした。再試行してください。"
@@ -125,6 +123,9 @@ class ConversationService:
 
     async def cancel(self, turn_id: UUID):
         turn = await self.store.request_cancel(turn_id)
-        if turn.status == "running" and self.execution is not None:
-            await self.execution.cancel(turn)
+        if self.execution is not None:
+            if turn.status == "running":
+                await self.execution.cancel(turn)
+            elif turn.status == "cancelled" and hasattr(self.execution, "cancel_queued"):
+                await self.execution.cancel_queued(turn)
         return turn

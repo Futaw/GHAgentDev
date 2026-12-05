@@ -21,6 +21,10 @@ class EventBuffer:
         self._sequence = 0
         self._condition = asyncio.Condition()
 
+    def contains_cursor(self, sequence: int) -> bool:
+        oldest = self._events[0].sequence if self._events else self._sequence + 1
+        return oldest - 1 <= sequence <= self._sequence
+
     async def publish(self, event_type: str, payload: dict[str, Any]) -> StreamEvent:
         async with self._condition:
             self._sequence += 1
