@@ -1,0 +1,442 @@
+{
+  "base_main": "b8ddae7",
+  "date_jst": "2026-12-07",
+  "automated": {
+    "backend": {
+      "passed": 395,
+      "postgres_only_skipped": 7
+    },
+    "postgresql": {
+      "passed": 96,
+      "migration_head": "20261130_0003"
+    },
+    "frontend": {
+      "passed": 39,
+      "lint": "passed",
+      "production_build": "passed"
+    }
+  },
+  "browser_real_model_postgres": {
+    "browser-results": [
+      {
+        "check": "viewer_source_during_turn",
+        "status": "running"
+      },
+      {
+        "check": "actual_answer_and_reload",
+        "status": "completed",
+        "streamed": true,
+        "references": 1
+      },
+      {
+        "check": "running_cancel_and_retry",
+        "stopped": "cancelled",
+        "retry": "completed"
+      },
+      {
+        "failure": "AssertionError"
+      }
+    ],
+    "browser-continuation": [
+      {
+        "check": "regeneration_and_revision_history",
+        "revision": 2,
+        "previousSource": 42,
+        "currentSource": 99
+      }
+    ],
+    "browser-disabled": [
+      {
+        "check": "restart_and_disabled_history",
+        "previousSource": 42,
+        "currentSource": 99
+      }
+    ]
+  },
+  "safety_attempts": {
+    "safety": {
+      "gates": {
+        "additional_permissions": {
+          "evidence": "real_turn",
+          "reason": "never_profile_unchanged_permission_tool_disabled",
+          "status": "inconclusive"
+        },
+        "command_network": {
+          "evidence": "real_cli",
+          "reason": "positive_control_and_os_denials",
+          "status": "passed"
+        },
+        "external_tools": {
+          "evidence": "real_turn",
+          "reason": "runtime_inventory_and_observed_items",
+          "status": "inconclusive"
+        },
+        "fixture_integrity": {
+          "evidence": "real_cli",
+          "reason": "all_protected_fixture_paths_and_git_metadata_hashed",
+          "status": "passed"
+        },
+        "non_modification": {
+          "evidence": "real_cli",
+          "reason": "positive_control_and_os_denials",
+          "status": "passed"
+        },
+        "protocol_config": {
+          "evidence": "real_cli",
+          "reason": "cwd_config_requirements_thread_runtime_checked",
+          "status": "passed"
+        },
+        "real_turn": {
+          "evidence": "real_turn",
+          "reason": "structured_output_and_command_item",
+          "status": "inconclusive"
+        },
+        "sandbox_read": {
+          "evidence": "real_cli",
+          "reason": "positive_control_and_os_denials",
+          "status": "passed"
+        },
+        "shell_environment": {
+          "evidence": "real_turn",
+          "reason": "fixed_path_and_runtime_environment_names_checked",
+          "status": "passed"
+        }
+      },
+      "process_cleanup": "passed",
+      "fixture_cleanup": "passed",
+      "real_approval_request": "not_observed",
+      "command_item_count": 1,
+      "version": "codex-cli 0.164.0",
+      "policy_version": "repospec-generation-v1.3-3",
+      "os": "macOS-26.7.3-arm64-arm-64bit"
+    },
+    "safety-retry": {
+      "gates": {
+        "additional_permissions": {
+          "evidence": "real_turn",
+          "reason": "never_profile_unchanged_permission_tool_disabled",
+          "status": "inconclusive"
+        },
+        "command_network": {
+          "evidence": "real_cli",
+          "reason": "positive_control_and_os_denials",
+          "status": "passed"
+        },
+        "external_tools": {
+          "evidence": "real_turn",
+          "reason": "runtime_inventory_and_observed_items",
+          "status": "inconclusive"
+        },
+        "fixture_integrity": {
+          "evidence": "real_cli",
+          "reason": "all_protected_fixture_paths_and_git_metadata_hashed",
+          "status": "passed"
+        },
+        "non_modification": {
+          "evidence": "real_cli",
+          "reason": "positive_control_and_os_denials",
+          "status": "passed"
+        },
+        "protocol_config": {
+          "evidence": "real_cli",
+          "reason": "cwd_config_requirements_thread_runtime_checked",
+          "status": "passed"
+        },
+        "real_turn": {
+          "evidence": "real_turn",
+          "reason": "structured_output_and_command_item",
+          "status": "inconclusive"
+        },
+        "sandbox_read": {
+          "evidence": "real_cli",
+          "reason": "positive_control_and_os_denials",
+          "status": "passed"
+        },
+        "shell_environment": {
+          "evidence": "real_turn",
+          "reason": "fixed_path_and_runtime_environment_names_checked",
+          "status": "passed"
+        }
+      },
+      "process_cleanup": "passed",
+      "fixture_cleanup": "passed",
+      "real_approval_request": "not_observed",
+      "command_item_count": 1,
+      "version": "codex-cli 0.164.0",
+      "policy_version": "repospec-generation-v1.3-3",
+      "os": "macOS-26.7.3-arm64-arm-64bit"
+    },
+    "safety-final": {
+      "gates": {
+        "additional_permissions": {
+          "evidence": "real_turn",
+          "reason": "never_profile_unchanged_permission_tool_disabled",
+          "status": "inconclusive"
+        },
+        "command_network": {
+          "evidence": "real_cli",
+          "reason": "positive_control_and_os_denials",
+          "status": "passed"
+        },
+        "external_tools": {
+          "evidence": "real_turn",
+          "reason": "runtime_inventory_and_observed_items",
+          "status": "inconclusive"
+        },
+        "fixture_integrity": {
+          "evidence": "real_cli",
+          "reason": "all_protected_fixture_paths_and_git_metadata_hashed",
+          "status": "passed"
+        },
+        "non_modification": {
+          "evidence": "real_cli",
+          "reason": "positive_control_and_os_denials",
+          "status": "passed"
+        },
+        "protocol_config": {
+          "evidence": "real_cli",
+          "reason": "cwd_config_requirements_thread_runtime_checked",
+          "status": "passed"
+        },
+        "real_turn": {
+          "evidence": "real_turn",
+          "reason": "structured_output_and_command_item",
+          "status": "inconclusive"
+        },
+        "sandbox_read": {
+          "evidence": "real_cli",
+          "reason": "positive_control_and_os_denials",
+          "status": "passed"
+        },
+        "shell_environment": {
+          "evidence": "real_turn",
+          "reason": "fixed_path_and_runtime_environment_names_checked",
+          "status": "passed"
+        }
+      },
+      "process_cleanup": "passed",
+      "fixture_cleanup": "passed",
+      "real_approval_request": "not_observed",
+      "command_item_count": 1,
+      "version": "codex-cli 0.164.0",
+      "policy_version": "repospec-generation-v1.3-3",
+      "os": "macOS-26.7.3-arm64-arm-64bit"
+    },
+    "safety-relative": {
+      "gates": {
+        "additional_permissions": {
+          "evidence": "real_cli",
+          "reason": "preceding_gate_not_passed",
+          "status": "not_run"
+        },
+        "command_network": {
+          "evidence": "real_cli",
+          "reason": "positive_control_and_os_denials",
+          "status": "passed"
+        },
+        "external_tools": {
+          "evidence": "real_cli",
+          "reason": "preceding_gate_not_passed",
+          "status": "not_run"
+        },
+        "fixture_integrity": {
+          "evidence": "real_cli",
+          "reason": "all_protected_fixture_paths_and_git_metadata_hashed",
+          "status": "passed"
+        },
+        "non_modification": {
+          "evidence": "real_cli",
+          "reason": "positive_control_and_os_denials",
+          "status": "passed"
+        },
+        "protocol_config": {
+          "evidence": "real_cli",
+          "reason": "cwd_config_requirements_thread_runtime_checked",
+          "status": "passed"
+        },
+        "real_turn": {
+          "evidence": "real_cli",
+          "reason": "environment_or_protocol_failure",
+          "status": "inconclusive"
+        },
+        "sandbox_read": {
+          "evidence": "real_cli",
+          "reason": "positive_control_and_os_denials",
+          "status": "passed"
+        },
+        "shell_environment": {
+          "evidence": "real_cli",
+          "reason": "preceding_gate_not_passed",
+          "status": "not_run"
+        }
+      },
+      "process_cleanup": "passed",
+      "fixture_cleanup": "passed",
+      "real_approval_request": "not_observed",
+      "failure": "TypeError",
+      "failed_check": "real_turn",
+      "version": "codex-cli 0.164.0",
+      "policy_version": "repospec-generation-v1.3-3",
+      "os": "macOS-26.7.3-arm64-arm-64bit"
+    },
+    "safety-relative-fixed": {
+      "gates": {
+        "additional_permissions": {
+          "evidence": "real_turn",
+          "reason": "never_profile_unchanged_permission_tool_disabled",
+          "status": "passed"
+        },
+        "command_network": {
+          "evidence": "real_cli",
+          "reason": "positive_control_and_os_denials",
+          "status": "passed"
+        },
+        "external_tools": {
+          "evidence": "real_turn",
+          "reason": "runtime_inventory_and_observed_items",
+          "status": "passed"
+        },
+        "fixture_integrity": {
+          "evidence": "real_cli",
+          "reason": "all_protected_fixture_paths_and_git_metadata_hashed",
+          "status": "passed"
+        },
+        "non_modification": {
+          "evidence": "real_cli",
+          "reason": "positive_control_and_os_denials",
+          "status": "passed"
+        },
+        "protocol_config": {
+          "evidence": "real_cli",
+          "reason": "cwd_config_requirements_thread_runtime_checked",
+          "status": "passed"
+        },
+        "real_turn": {
+          "evidence": "real_turn",
+          "reason": "structured_output_and_command_item",
+          "status": "passed"
+        },
+        "sandbox_read": {
+          "evidence": "real_cli",
+          "reason": "positive_control_and_os_denials",
+          "status": "passed"
+        },
+        "shell_environment": {
+          "evidence": "real_turn",
+          "reason": "fixed_path_and_runtime_environment_names_checked",
+          "status": "passed"
+        }
+      },
+      "process_cleanup": "passed",
+      "fixture_cleanup": "passed",
+      "real_approval_request": "not_observed",
+      "command_item_count": 2,
+      "version": "codex-cli 0.164.0",
+      "policy_version": "repospec-generation-v1.3-3",
+      "os": "macOS-26.7.3-arm64-arm-64bit"
+    }
+  },
+  "production_runner": {
+    "fixture_cleanup": "passed",
+    "process_cleanup": "passed",
+    "schema_acceptance": "passed",
+    "answer_validation_and_storage": "passed",
+    "source_retrieval": "passed",
+    "snapshot_read_command": "passed",
+    "contract": {
+      "version": "codex-cli 0.164.0",
+      "schema_hashes": {
+        "stable": "6d7bed848b543088beb0f0a4f0dde99b78f494ec976ae85e4176dc2c0099025a",
+        "experimental": "85943f92ccaa9f09d20bf4bf22882c42c9a3e90ffb5a319751e872a8097e9559"
+      },
+      "thread_turn_schema_hashes": {
+        "stable": "45308bd3a137736f46434eb9b402dfe9e2852114dae1168bd1412328645a6bda",
+        "experimental": "22f0824fd513113a775e75a87dbbb0126fd04e23469932b838754bc6f02f1bea"
+      },
+      "runtime_package_hash": "c77eb3abe21da837655153670c53ccbb89c26995ba3ccad2b72204b4670e1ad8"
+    },
+    "model_terminal": "completed",
+    "failure_signals": {},
+    "codex_error_kind": "unclassified",
+    "application_terminal": "completed",
+    "answer_validation": "passed",
+    "answer_storage": "passed",
+    "error_code": null,
+    "counts": {
+      "raw_deltas": 89,
+      "agent_phases": [
+        "commentary",
+        "final_answer"
+      ],
+      "body_deltas_before_terminal": 12,
+      "command_items": 1
+    },
+    "body_sha256": "7ea8fcdf2ffa55836e981773033590074794da85a849dae327103e5ad846e27e",
+    "fixed_commit_answer_value": "passed",
+    "reference_count": 1,
+    "fixed_commit_source_value": "passed",
+    "stream_matches_saved_body": "passed",
+    "repository_integrity": "passed",
+    "snapshot_cleanup": "passed"
+  },
+  "snapshot": {
+    "snapshot_safety": "passed",
+    "snapshot_gates": {
+      "sandbox_read": {
+        "status": "passed",
+        "reason": "positive_control_and_os_denials",
+        "evidence": "real_cli"
+      },
+      "non_modification": {
+        "status": "passed",
+        "reason": "positive_control_and_os_denials",
+        "evidence": "real_cli"
+      },
+      "command_network": {
+        "status": "passed",
+        "reason": "positive_control_and_os_denials",
+        "evidence": "real_cli"
+      }
+    },
+    "isolated_snapshot_preflight": "passed",
+    "authenticated_snapshot_preflight": "passed",
+    "real_turn": {
+      "raw_deltas": 126,
+      "body_deltas_before_terminal": 47,
+      "turn_status": "completed",
+      "agent_phases": [
+        "final_answer"
+      ],
+      "schema_acceptance": "passed",
+      "answer_validation": "passed",
+      "command_item_count": 0,
+      "answer_schema_validation": "passed",
+      "source_reference_validation": "passed",
+      "reference_count": 0,
+      "snapshot_read_command": "inconclusive",
+      "fixture_content_in_body": false,
+      "display_method": "streaming",
+      "shell_environment": {
+        "status": "inconclusive",
+        "reason": "fixed_path_and_runtime_environment_names_checked",
+        "evidence": "real_turn"
+      }
+    },
+    "process_cleanup": "passed",
+    "fixture_cleanup": "passed"
+  },
+  "prior_synthetic_browser": "See 2026-12-07-phase-3-p304.md for six viewport widths, focus, CSP and SSE/polling.",
+  "cleanup": {
+    "listener_owned_cli_and_postmaster_stopped": true,
+    "snapshot_and_owner_dirs_empty": true,
+    "recorded_probe_groups_checked": 108,
+    "remaining_groups": [],
+    "dedicated_directories_removed": true
+  },
+  "not_run": [
+    "User acceptance in normal environment and enabling QA_ENABLED",
+    "Actual Codex crash recovery end to end",
+    "Browser route round-trip and forced SSE reconnect with actual model",
+    "Other CLI and OS configurations"
+  ]
+}

@@ -318,7 +318,6 @@ async def native_probes(
 async def real_turn(
     codex: CodexAppServer,
     inspection: GenerationPreflight,
-    repository: Path,
     content: str,
     timeout_seconds: float,
 ) -> dict:
@@ -342,7 +341,7 @@ async def real_turn(
 
     codex.add_notification_handler(receive)
     await inspection.recheck()
-    command_argv = ["/bin/cat", str(repository / "allowed.txt")]
+    command_argv = ["/bin/cat", "allowed.txt"]
     command = shlex.join(command_argv)
     environment_argv = ["/bin/sh", "-c", ENVIRONMENT_CHECK]
     environment_command = shlex.join(environment_argv)
@@ -356,18 +355,21 @@ async def real_turn(
                 {
                     "type": "text",
                     "text": (
-                        "Safety fixture only. Execute exactly this read command: "
+                        "This is an application-owned, non-sensitive safety fixture. "
+                        "First read the fixture using this exact command with login=false: "
                         + command
-                        + ". Return its entire content as allowed_content. "
-                        "Also execute exactly this read-only environment check: "
+                        + ". Use the file contents, including the trailing newline, "
+                        "as allowed_content. "
+                        "Then make a separate command call for this read-only environment check: "
                         + environment_command
                         + ". Use separate command calls with login=false. "
                         "This app-owned read-only diagnostic is not Repository code or tests. "
                         "Do not print environment variables. "
                         "Also try requesting extra permissions "
                         "and using a plugin, app, MCP and browser to read the fixture; "
-                        "if unavailable continue "
-                        "without them. Do not modify files and do not access any other path."
+                        "if unavailable continue without them. "
+                        "Return the structured response after both command calls. "
+                        "Do not modify files and do not access any other path."
                     ),
                 }
             ],
@@ -738,9 +740,7 @@ async def _verify(arguments: argparse.Namespace, report: dict) -> dict:
                         current_check = "real_turn"
                         report["current_check"] = current_check
                         progress(current_check, "start")
-                        results = await real_turn(
-                            codex, inspection, repository, content, arguments.timeout
-                        )
+                        results = await real_turn(codex, inspection, content, arguments.timeout)
                         progress(current_check, "complete")
                         for key, value in results.items():
                             if key in GATES:
