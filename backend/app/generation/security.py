@@ -425,7 +425,7 @@ class GenerationPreflight:
         require(await self.read() == self.snapshot, "configuration_changed")
         self.assert_current()
 
-    async def start_thread(self) -> str:
+    async def start_thread(self, *, developer_instructions: str | None = None) -> str:
         from backend.app.codex.policy import DEVELOPER_INSTRUCTIONS
 
         require(self.path is not None, "repository_missing")
@@ -438,7 +438,9 @@ class GenerationPreflight:
                 "ephemeral": True,
                 "approvalPolicy": "never",
                 "config": config,
-                "developerInstructions": DEVELOPER_INSTRUCTIONS,
+                "developerInstructions": developer_instructions
+                if developer_instructions is not None
+                else DEVELOPER_INSTRUCTIONS,
             },
         )
         # Retain even a malformed response's ID so the caller can unsubscribe.
@@ -447,3 +449,7 @@ class GenerationPreflight:
         thread_id = assert_thread(result, self.path, self.profile)
         await self.recheck()
         return thread_id
+
+
+# Both pipelines use the same fail-closed inspection implementation.
+ReadOnlyPreflight = GenerationPreflight

@@ -72,6 +72,15 @@ class CodexAppServer:
         return self._connected
 
     @property
+    def owned_process_pid(self) -> int | None:
+        return self._process.pid if self._process else None
+
+    def block_unconfirmed_snapshot_owner(self) -> None:
+        self._cleanup_failure = {"status": "failed", "classification": "snapshot_owner_unconfirmed"}
+        self._connected = False
+        self.security_epoch += 1
+
+    @property
     def last_error(self) -> str | None:
         return self._last_error
 
@@ -125,7 +134,11 @@ class CodexAppServer:
         await self._connect()
 
     async def request(self, method: str, params: dict[str, Any] | None = None) -> dict[str, Any]:
-        if not self._process or self._process.returncode is not None:
+        if (
+            self._cleanup_failure is not None
+            or not self._process
+            or self._process.returncode is not None
+        ):
             raise CodexConnectionError("Codex App Server is unavailable")
         self._request_id += 1
         request_id = self._request_id

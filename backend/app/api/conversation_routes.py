@@ -117,3 +117,18 @@ async def retry(
     response.status_code = 200 if replay else 202
     response.headers["Location"] = f"/api/viewer-turns/{turn.id}"
     return await turn_response(svc, turn)
+
+
+@router.get("/viewer-turns/{turn_id}/events")
+async def events(
+    request: Request,
+    turn_id: UUID,
+    after: str | None = None,
+    last_event_id: Annotated[str | None, Header(alias="Last-Event-ID")] = None,
+):
+    from backend.app.conversations.stream import cursor_value, stream_response
+
+    cursor = cursor_value(after, last_event_id)
+    svc = service(request)
+    await svc.store.turn(turn_id)
+    return stream_response(request, svc.store, request.app.state.qa_runner, turn_id, cursor)

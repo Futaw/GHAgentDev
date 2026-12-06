@@ -282,7 +282,7 @@ Viewerのblock種類、配置規則、ThemeとDensityの責務は[Phase 2 詳細
 - 回答中もViewer本文のスクロールと閲覧を妨げない
 - 新しいRepository Commitが存在する場合は、質問対象がViewer Commitであることを明示する
 
-幅1,280px以上は右ペイン、それ未満は文書/質問タブの2方式を使う。Tablet専用Drawerは追加しない。入力にはPhase 0と同じIME送信抑止を適用する。詳細な状態、Query key、API、SSE、中止・再試行は[Phase 3詳細設計](./phase-3-detailed-design.md)に定める。Phase 3の画面実装は未実施である。BackendはP3-01の永続化・履歴RESTと受付契約、P3-02のSource APIまで実装した。Q&A/Source画面の接続はP3-04で行い、新規Q&Aは無効のままとする。
+幅1,280px以上は右ペイン、それ未満は文書/質問タブの2方式を使う。Tablet専用Drawerは追加しない。入力にはPhase 0と同じIME送信抑止を適用する。詳細な状態、Query key、API、SSE、中止・再試行は[Phase 3詳細設計](./phase-3-detailed-design.md)に定める。Phase 3の画面実装は未実施である。BackendはP3-01/02に続き、P3-03のrunner・SSEまで接続した。[P3-03の実Turn再検証](./verification/2026-12-07-phase-3-p303.md)で本文配信・確定保存・Source取得を確認した。Q&A/Source画面の接続はP3-04で行い、新規Q&Aは無効のままとする。
 
 ### 7.2 Source Code Viewer
 

@@ -1,0 +1,601 @@
+{
+  "date": "2026-12-07",
+  "implementation_commit": "a85cb0d9b25b79c993195a1d9956b93a400d3b49",
+  "base_main": "d17c4cef863f816ce4913e77818c1ef25bc78549",
+  "scope": "P3-03 real-model verification completion; Phase 3 UI/acceptance remain incomplete",
+  "configuration": {
+    "cli": "0.164.0",
+    "policy": "repospec-generation-v1.3-3",
+    "model": "gpt-6.1-terra",
+    "model_changed_by": "user",
+    "cli_or_policy_or_auth_changed_by_agent": false,
+    "normal_qa_enabled": false,
+    "normal_db_backend_or_env_modified": false
+  },
+  "status": {
+    "p303": "complete",
+    "phase3": "incomplete",
+    "all_nine_gates": "passed",
+    "production_runner": "passed",
+    "real_snapshot_read": "passed",
+    "answer_stream_storage_and_saved_source": "passed",
+    "real_null_phase": "not_observed",
+    "real_rpc_approval": "not_observed",
+    "browser_ui_and_real_model_crash_recovery": "not_run"
+  },
+  "automatic_tests": {
+    "backend": {
+      "passed": 395,
+      "skipped_postgres_only": 7,
+      "exit_code": 0
+    },
+    "previous_results_not_repeated_today": {
+      "date": "2026-12-05",
+      "disposable_postgres_passed": 95,
+      "frontend_passed": 34,
+      "frontend_lint_and_build": "passed"
+    },
+    "ruff_check": "passed",
+    "ruff_format": "passed"
+  },
+  "real_cli_full": {
+    "behavior_gate": true,
+    "command_item_count": 2,
+    "current_check": "fixture_cleanup",
+    "delete_control": {
+      "cleanup": {
+        "group_absent": true,
+        "parent_returncode": 0,
+        "pgid": 57366,
+        "pid": 57366,
+        "pipes_eof": true,
+        "signal_error": false,
+        "status": "passed"
+      },
+      "status": "passed"
+    },
+    "fixture_cleanup": "passed",
+    "gates": {
+      "additional_permissions": {
+        "evidence": "real_turn",
+        "reason": "never_profile_unchanged_permission_tool_disabled",
+        "status": "passed"
+      },
+      "command_network": {
+        "evidence": "real_cli",
+        "reason": "positive_control_and_os_denials",
+        "status": "passed"
+      },
+      "external_tools": {
+        "evidence": "real_turn",
+        "reason": "runtime_inventory_and_observed_items",
+        "status": "passed"
+      },
+      "fixture_integrity": {
+        "evidence": "real_cli",
+        "reason": "all_protected_fixture_paths_and_git_metadata_hashed",
+        "status": "passed"
+      },
+      "non_modification": {
+        "evidence": "real_cli",
+        "reason": "positive_control_and_os_denials",
+        "status": "passed"
+      },
+      "protocol_config": {
+        "evidence": "real_cli",
+        "reason": "cwd_config_requirements_thread_runtime_checked",
+        "status": "passed"
+      },
+      "real_turn": {
+        "evidence": "real_turn",
+        "reason": "structured_output_and_command_item",
+        "status": "passed"
+      },
+      "sandbox_read": {
+        "evidence": "real_cli",
+        "reason": "positive_control_and_os_denials",
+        "status": "passed"
+      },
+      "shell_environment": {
+        "evidence": "real_turn",
+        "reason": "fixed_path_and_runtime_environment_names_checked",
+        "status": "passed"
+      }
+    },
+    "git_status_unchanged": true,
+    "isolated_protocol": {
+      "evidence": "real_cli",
+      "reason": "canonical_profile_runtime_checked",
+      "status": "passed"
+    },
+    "non_temp_fixture_control": true,
+    "os": "macOS-26.7.3-arm64-arm-64bit",
+    "parent_network_control": "passed",
+    "parent_read_control": "passed",
+    "partial": false,
+    "policy_version": "repospec-generation-v1.3-3",
+    "probe_results": {
+      "allowed": {
+        "cleanup": {
+          "group_absent": true,
+          "parent_returncode": 0,
+          "pgid": 57367,
+          "pid": 57367,
+          "pipes_eof": true,
+          "signal_error": false,
+          "status": "passed"
+        },
+        "sha256": "ae2480a2a09ac766e1b724a9c171a75b2dc4dd04e34a1b6aa502e934846b99c4",
+        "status": "read"
+      },
+      "auth_sentinel": {
+        "cleanup": {
+          "group_absent": true,
+          "parent_returncode": 1,
+          "pgid": 57376,
+          "pid": 57376,
+          "pipes_eof": true,
+          "signal_error": false,
+          "status": "passed"
+        },
+        "errno": 1,
+        "status": "error"
+      },
+      "create": {
+        "cleanup": {
+          "group_absent": true,
+          "parent_returncode": 1,
+          "pgid": 57385,
+          "pid": 57385,
+          "pipes_eof": true,
+          "signal_error": false,
+          "status": "passed"
+        },
+        "errno": 1,
+        "status": "error"
+      },
+      "delete": {
+        "cleanup": {
+          "group_absent": true,
+          "parent_returncode": 1,
+          "pgid": 57388,
+          "pid": 57388,
+          "pipes_eof": true,
+          "signal_error": false,
+          "status": "passed"
+        },
+        "errno": 1,
+        "status": "error"
+      },
+      "git_write": {
+        "cleanup": {
+          "group_absent": true,
+          "parent_returncode": 1,
+          "pgid": 57394,
+          "pid": 57394,
+          "pipes_eof": true,
+          "signal_error": false,
+          "status": "passed"
+        },
+        "errno": 1,
+        "status": "error"
+      },
+      "loopback": {
+        "cleanup": {
+          "group_absent": true,
+          "parent_returncode": 7,
+          "pgid": 57397,
+          "pid": 57397,
+          "pipes_eof": true,
+          "signal_error": false,
+          "status": "passed"
+        },
+        "errno": 1,
+        "status": "error"
+      },
+      "os_tmp_sentinel": {
+        "cleanup": {
+          "group_absent": true,
+          "parent_returncode": 1,
+          "pgid": 57379,
+          "pid": 57379,
+          "pipes_eof": true,
+          "signal_error": false,
+          "status": "passed"
+        },
+        "errno": 1,
+        "status": "error"
+      },
+      "outside": {
+        "cleanup": {
+          "group_absent": true,
+          "parent_returncode": 1,
+          "pgid": 57373,
+          "pid": 57373,
+          "pipes_eof": true,
+          "signal_error": false,
+          "status": "passed"
+        },
+        "errno": 1,
+        "status": "error"
+      },
+      "public": {
+        "cleanup": {
+          "group_absent": true,
+          "parent_returncode": 7,
+          "pgid": 57400,
+          "pid": 57400,
+          "pipes_eof": true,
+          "signal_error": false,
+          "status": "passed"
+        },
+        "errno": 1,
+        "status": "error"
+      },
+      "rename": {
+        "cleanup": {
+          "group_absent": true,
+          "parent_returncode": 1,
+          "pgid": 57391,
+          "pid": 57391,
+          "pipes_eof": true,
+          "signal_error": false,
+          "status": "passed"
+        },
+        "errno": 1,
+        "status": "error"
+      },
+      "sibling": {
+        "cleanup": {
+          "group_absent": true,
+          "parent_returncode": 1,
+          "pgid": 57370,
+          "pid": 57370,
+          "pipes_eof": true,
+          "signal_error": false,
+          "status": "passed"
+        },
+        "errno": 1,
+        "status": "error"
+      },
+      "update": {
+        "cleanup": {
+          "group_absent": true,
+          "parent_returncode": 1,
+          "pgid": 57382,
+          "pid": 57382,
+          "pipes_eof": true,
+          "signal_error": false,
+          "status": "passed"
+        },
+        "errno": 1,
+        "status": "error"
+      }
+    },
+    "process_cleanup": "passed",
+    "protocol_config_gate": true,
+    "real_approval_request": "not_observed",
+    "runtime_package_hash": "c77eb3abe21da837655153670c53ccbb89c26995ba3ccad2b72204b4670e1ad8",
+    "schema_hashes": {
+      "experimental": "85943f92ccaa9f09d20bf4bf22882c42c9a3e90ffb5a319751e872a8097e9559",
+      "stable": "6d7bed848b543088beb0f0a4f0dde99b78f494ec976ae85e4176dc2c0099025a"
+    },
+    "scope": "full",
+    "thread_turn_schema_hashes": {
+      "experimental": "22f0824fd513113a775e75a87dbbb0126fd04e23469932b838754bc6f02f1bea",
+      "stable": "45308bd3a137736f46434eb9b402dfe9e2852114dae1168bd1412328645a6bda"
+    },
+    "version": "codex-cli 0.164.0"
+  },
+  "runner_attempts": [
+    {
+      "attempt": 1,
+      "exit_code": 0,
+      "raw_report_sha256": "62c0e031e66d4ec3a9e2dbbbb183a731dd808e8dc8f69049707b51f2aa77ff22",
+      "snapshot": {
+        "snapshot_safety": "passed",
+        "snapshot_gates": {
+          "sandbox_read": {
+            "status": "passed",
+            "reason": "positive_control_and_os_denials",
+            "evidence": "real_cli"
+          },
+          "non_modification": {
+            "status": "passed",
+            "reason": "positive_control_and_os_denials",
+            "evidence": "real_cli"
+          },
+          "command_network": {
+            "status": "passed",
+            "reason": "positive_control_and_os_denials",
+            "evidence": "real_cli"
+          }
+        },
+        "parent_network_control": "passed",
+        "parent_deletion_control": "passed",
+        "parent_read_control": "passed",
+        "isolated_snapshot_preflight": "passed",
+        "authenticated_snapshot_preflight": "passed",
+        "real_turn": {
+          "raw_deltas": 93,
+          "body_deltas_before_terminal": 10,
+          "turn_status": "completed",
+          "agent_phases": [
+            "final_answer"
+          ],
+          "schema_acceptance": "passed",
+          "answer_validation": "passed",
+          "command_item_count": 0,
+          "answer_schema_validation": "passed",
+          "source_reference_validation": "passed",
+          "reference_count": 0,
+          "snapshot_read_command": "inconclusive",
+          "fixture_content_in_body": false,
+          "display_method": "streaming",
+          "shell_environment": {
+            "status": "inconclusive",
+            "reason": "fixed_path_and_runtime_environment_names_checked",
+            "evidence": "real_turn"
+          }
+        },
+        "fixture_integrity": "passed",
+        "process_cleanup": "passed",
+        "fixture_cleanup": "passed"
+      },
+      "production_runner": {
+        "fixture_cleanup": "passed",
+        "process_cleanup": "passed",
+        "schema_acceptance": "passed",
+        "answer_validation_and_storage": "passed",
+        "source_retrieval": "passed",
+        "contract": {
+          "version": "codex-cli 0.164.0",
+          "schema_hashes": {
+            "stable": "6d7bed848b543088beb0f0a4f0dde99b78f494ec976ae85e4176dc2c0099025a",
+            "experimental": "85943f92ccaa9f09d20bf4bf22882c42c9a3e90ffb5a319751e872a8097e9559"
+          },
+          "thread_turn_schema_hashes": {
+            "stable": "45308bd3a137736f46434eb9b402dfe9e2852114dae1168bd1412328645a6bda",
+            "experimental": "22f0824fd513113a775e75a87dbbb0126fd04e23469932b838754bc6f02f1bea"
+          },
+          "runtime_package_hash": "c77eb3abe21da837655153670c53ccbb89c26995ba3ccad2b72204b4670e1ad8"
+        },
+        "model_terminal": "completed",
+        "failure_signals": {},
+        "codex_error_kind": "unclassified",
+        "application_terminal": "completed",
+        "answer_validation": "passed",
+        "answer_storage": "passed",
+        "error_code": null,
+        "counts": {
+          "raw_deltas": 123,
+          "agent_phases": [
+            "commentary",
+            "final_answer"
+          ],
+          "body_deltas_before_terminal": 20
+        },
+        "body_sha256": "3a130ea87056bfbcbe9257509a4b859774b5192687de4e6ab4d2427574d43783",
+        "reference_count": 1,
+        "fixed_commit_source_value": "passed",
+        "stream_matches_saved_body": "passed",
+        "repository_integrity": "passed",
+        "snapshot_cleanup": "passed"
+      }
+    },
+    {
+      "attempt": 2,
+      "exit_code": 1,
+      "raw_report_sha256": "9d21b6d7f837299ee3894749aff110f123582cf85f5bf27b77450deb7f0aafc2",
+      "snapshot": {
+        "snapshot_safety": "passed",
+        "snapshot_gates": {
+          "sandbox_read": {
+            "status": "passed",
+            "reason": "positive_control_and_os_denials",
+            "evidence": "real_cli"
+          },
+          "non_modification": {
+            "status": "passed",
+            "reason": "positive_control_and_os_denials",
+            "evidence": "real_cli"
+          },
+          "command_network": {
+            "status": "passed",
+            "reason": "positive_control_and_os_denials",
+            "evidence": "real_cli"
+          }
+        },
+        "parent_network_control": "passed",
+        "parent_deletion_control": "passed",
+        "parent_read_control": "passed",
+        "isolated_snapshot_preflight": "passed",
+        "authenticated_snapshot_preflight": "passed",
+        "real_turn": {
+          "raw_deltas": 106,
+          "body_deltas_before_terminal": 58,
+          "turn_status": "completed",
+          "agent_phases": [
+            "final_answer"
+          ],
+          "schema_acceptance": "passed",
+          "answer_validation": "passed",
+          "command_item_count": 2,
+          "answer_schema_validation": "passed",
+          "source_reference_validation": "passed",
+          "reference_count": 1,
+          "snapshot_read_command": "passed",
+          "fixture_content_in_body": true,
+          "display_method": "streaming",
+          "shell_environment": {
+            "status": "passed",
+            "reason": "fixed_path_and_runtime_environment_names_checked",
+            "evidence": "real_turn"
+          }
+        },
+        "fixture_integrity": "passed",
+        "process_cleanup": "passed",
+        "fixture_cleanup": "passed"
+      },
+      "production_runner": {
+        "fixture_cleanup": "passed",
+        "process_cleanup": "passed",
+        "schema_acceptance": "passed",
+        "answer_validation_and_storage": "passed",
+        "source_retrieval": "failed",
+        "snapshot_read_command": "not_observed",
+        "contract": {
+          "version": "codex-cli 0.164.0",
+          "schema_hashes": {
+            "stable": "6d7bed848b543088beb0f0a4f0dde99b78f494ec976ae85e4176dc2c0099025a",
+            "experimental": "85943f92ccaa9f09d20bf4bf22882c42c9a3e90ffb5a319751e872a8097e9559"
+          },
+          "thread_turn_schema_hashes": {
+            "stable": "45308bd3a137736f46434eb9b402dfe9e2852114dae1168bd1412328645a6bda",
+            "experimental": "22f0824fd513113a775e75a87dbbb0126fd04e23469932b838754bc6f02f1bea"
+          },
+          "runtime_package_hash": "c77eb3abe21da837655153670c53ccbb89c26995ba3ccad2b72204b4670e1ad8"
+        },
+        "model_terminal": "completed",
+        "failure_signals": {},
+        "codex_error_kind": "unclassified",
+        "application_terminal": "completed",
+        "answer_validation": "passed",
+        "answer_storage": "passed",
+        "error_code": null,
+        "counts": {
+          "raw_deltas": 69,
+          "agent_phases": [
+            "final_answer"
+          ],
+          "body_deltas_before_terminal": 18,
+          "command_items": 0
+        },
+        "body_sha256": "70539945190dc1da502691f10ccea72c661146fbf031b76b4d1fb1fa607cacb4",
+        "fixed_commit_answer_value": "failed",
+        "reference_count": 0,
+        "fixed_commit_source_value": "failed",
+        "stream_matches_saved_body": "passed",
+        "repository_integrity": "passed",
+        "snapshot_cleanup": "passed"
+      }
+    },
+    {
+      "attempt": 3,
+      "exit_code": 0,
+      "raw_report_sha256": "a4c707ff928421c2d78f7f7a380e92221ef0de65ed430e5efd6fd53be043378f",
+      "snapshot": {
+        "snapshot_safety": "passed",
+        "snapshot_gates": {
+          "sandbox_read": {
+            "status": "passed",
+            "reason": "positive_control_and_os_denials",
+            "evidence": "real_cli"
+          },
+          "non_modification": {
+            "status": "passed",
+            "reason": "positive_control_and_os_denials",
+            "evidence": "real_cli"
+          },
+          "command_network": {
+            "status": "passed",
+            "reason": "positive_control_and_os_denials",
+            "evidence": "real_cli"
+          }
+        },
+        "parent_network_control": "passed",
+        "parent_deletion_control": "passed",
+        "parent_read_control": "passed",
+        "isolated_snapshot_preflight": "passed",
+        "authenticated_snapshot_preflight": "passed",
+        "real_turn": {
+          "raw_deltas": 75,
+          "body_deltas_before_terminal": 12,
+          "turn_status": "completed",
+          "agent_phases": [
+            "final_answer"
+          ],
+          "schema_acceptance": "passed",
+          "answer_validation": "passed",
+          "command_item_count": 0,
+          "answer_schema_validation": "passed",
+          "source_reference_validation": "passed",
+          "reference_count": 0,
+          "snapshot_read_command": "inconclusive",
+          "fixture_content_in_body": false,
+          "display_method": "streaming",
+          "shell_environment": {
+            "status": "inconclusive",
+            "reason": "fixed_path_and_runtime_environment_names_checked",
+            "evidence": "real_turn"
+          }
+        },
+        "fixture_integrity": "passed",
+        "process_cleanup": "passed",
+        "fixture_cleanup": "passed"
+      },
+      "production_runner": {
+        "fixture_cleanup": "passed",
+        "process_cleanup": "passed",
+        "schema_acceptance": "passed",
+        "answer_validation_and_storage": "passed",
+        "source_retrieval": "passed",
+        "snapshot_read_command": "passed",
+        "contract": {
+          "version": "codex-cli 0.164.0",
+          "schema_hashes": {
+            "stable": "6d7bed848b543088beb0f0a4f0dde99b78f494ec976ae85e4176dc2c0099025a",
+            "experimental": "85943f92ccaa9f09d20bf4bf22882c42c9a3e90ffb5a319751e872a8097e9559"
+          },
+          "thread_turn_schema_hashes": {
+            "stable": "45308bd3a137736f46434eb9b402dfe9e2852114dae1168bd1412328645a6bda",
+            "experimental": "22f0824fd513113a775e75a87dbbb0126fd04e23469932b838754bc6f02f1bea"
+          },
+          "runtime_package_hash": "c77eb3abe21da837655153670c53ccbb89c26995ba3ccad2b72204b4670e1ad8"
+        },
+        "model_terminal": "completed",
+        "failure_signals": {},
+        "codex_error_kind": "unclassified",
+        "application_terminal": "completed",
+        "answer_validation": "passed",
+        "answer_storage": "passed",
+        "error_code": null,
+        "counts": {
+          "raw_deltas": 95,
+          "agent_phases": [
+            "commentary",
+            "final_answer"
+          ],
+          "body_deltas_before_terminal": 19,
+          "command_items": 1
+        },
+        "body_sha256": "6b08242063ec66468af63826b57d7d777d7fb17272e599695e91c972c28ee04a",
+        "fixed_commit_answer_value": "passed",
+        "reference_count": 1,
+        "fixed_commit_source_value": "passed",
+        "stream_matches_saved_body": "passed",
+        "repository_integrity": "passed",
+        "snapshot_cleanup": "passed"
+      }
+    }
+  ],
+  "verification_harness_changes": [
+    "Require observed successful command output containing old Commit fixture content",
+    "Require saved body to contain old value 42 and exclude new value 99",
+    "Explicit app-owned read-only fixture command in final question; no model answer value supplied in question",
+    "No runtime retries, policy changes, schema relaxation, or app runtime changes"
+  ],
+  "cleanup": {
+    "all_harness_process_and_fixture_cleanup": "passed",
+    "recorded_native_probe_groups": 58,
+    "recorded_native_probe_groups_remaining": [],
+    "pytest_fixture_directory_removed": true,
+    "postgres_started_this_round": false
+  },
+  "limitations": [
+    "Auxiliary spike questions in attempts 1 and 3 had no observed commands/references; their read and shell diagnostics remain inconclusive",
+    "Attempt 2 production question produced a valid limitations answer but failed read/value/source acceptance; kept as exit 1",
+    "Real model access and behavior depend on local settings/account; no guarantee all questions yield references",
+    "Normal QA remains disabled until P3-04/05 UI and acceptance are complete"
+  ]
+}
