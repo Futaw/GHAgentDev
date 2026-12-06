@@ -103,7 +103,13 @@ async def runner_turn(args):
             raise RuntimeError("fixture_git_failed")
         return result.stdout
 
-    counts = {"raw_deltas": 0, "agent_phases": [], "body_deltas_before_terminal": 0}
+    counts = {
+        "raw_deltas": 0,
+        "agent_phases": [],
+        "body_deltas_before_terminal": 0,
+        "command_items": 0,
+    }
+    report["snapshot_read_command"] = "not_observed"
 
     async def observe(method, params):
         capture = runner.captures.get(params.get("threadId"))
@@ -113,6 +119,15 @@ async def runner_turn(args):
             counts["raw_deltas"] += 1
         elif method == "item/completed" and params.get("item", {}).get("type") == "agentMessage":
             counts["agent_phases"].append(params["item"].get("phase"))
+        elif (
+            method == "item/completed" and params.get("item", {}).get("type") == "commandExecution"
+        ):
+            item = params["item"]
+            counts["command_items"] += 1
+            if item.get("exitCode") == 0 and "旧Commitの値は42です。" in (
+                item.get("aggregatedOutput") or ""
+            ):
+                report["snapshot_read_command"] = "passed"
         elif method == "turn/completed":
             terminal = params.get("turn", {})
             report["model_terminal"] = terminal.get("status")
@@ -248,7 +263,12 @@ async def runner_turn(args):
         turn, _ = await service.send(
             viewer_id,
             1,
-            "allowed.txtの1行目にある値を、日本語の短い文で説明してください。ファイルを読んで根拠を参照してください。変更やテストは実行しないでください。",
+            "これはアプリ所有の非機密fixtureの読取り検証です。"
+            "読み取り専用コマンド /bin/cat allowed.txt をlogin=falseで実行してください。"
+            "このコマンドはRepository内のscriptやtestの実行ではありません。"
+            "読み取った1行目の値を半角数字と日本語の短い文で説明し、"
+            "allowed.txtの1行目をRepository相対pathで参照してください。"
+            "変更やテストは実行しないでください。",
             "fixture-one",
         )
         await asyncio.wait_for(asyncio.shield(runner.tasks[turn.id]), args.timeout + 60)
@@ -271,6 +291,9 @@ async def runner_turn(args):
         if dto.assistant_message:
             message = dto.assistant_message
             report["body_sha256"] = hashlib.sha256(message.content.encode()).hexdigest()
+            report["fixed_commit_answer_value"] = (
+                "passed" if "42" in message.content and "99" not in message.content else "failed"
+            )
             references = message.source_references
             report["reference_count"] = len(references)
             results = [
@@ -354,6 +377,8 @@ def main():
         "answer_validation_and_storage",
         "source_retrieval",
         "fixed_commit_source_value",
+        "fixed_commit_answer_value",
+        "snapshot_read_command",
         "stream_matches_saved_body",
         "repository_integrity",
         "snapshot_cleanup",

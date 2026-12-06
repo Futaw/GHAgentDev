@@ -402,7 +402,7 @@ POST /api/viewer-turns/{turn_id}/retry
 - Repositoryの現在CommitがViewer Commitと違う場合は、回答対象Commitを明確にする
 - User/Assistant MessageはアプリDBに保存し、App Serverだけを履歴の正本にしない
 
-Q&A回答はplain textの本文、`source_references`、limitationsを分離した構造化出力とする。暫定本文だけを逐次配信し、検証成功時だけassistant MessageとTurn完了を同じtransactionで保存する。履歴のCommitは既存のViewer版別refを再利用して保持し、Conversation用refは新設しない。Viewer削除時は実行中でないことをServiceで確認し、所有するConversation→ViewerTurn→MessageをDB cascadeで削除する。API、DB制約、処理排他、安全設定と有効化条件は[Phase 3詳細設計](./phase-3-detailed-design.md)に定める。P3-01/02の永続化・受付・ref保持・Source・snapshot・排他に、P3-03の本体runnerとSSEを接続した。共通semaphore/client/preflightを使い、検証済み回答だけを同一transactionで保存する。モデルの停止証拠はsnapshot外の最小owner記録で管理し、不明な残留があれば新しいモデルprocessと対象Repository操作を抑止する。[P3-03検証記録](./verification/2026-12-05-phase-3-p303.md)のとおり、FakeとPostgreSQLで保存・中止・復帰を確認した。実モデルは現在のモデル設定が未対応のため回答未取得であり、実Turn検証は未完了。QA_ENABLEDの既定falseを維持し、通常Q&Aを有効化しない。
+Q&A回答はplain textの本文、`source_references`、limitationsを分離した構造化出力とする。暫定本文だけを逐次配信し、検証成功時だけassistant MessageとTurn完了を同じtransactionで保存する。履歴のCommitは既存のViewer版別refを再利用して保持し、Conversation用refは新設しない。Viewer削除時は実行中でないことをServiceで確認し、所有するConversation→ViewerTurn→MessageをDB cascadeで削除する。API、DB制約、処理排他、安全設定と有効化条件は[Phase 3詳細設計](./phase-3-detailed-design.md)に定める。P3-01/02の永続化・受付・ref保持・Source・snapshot・排他に、P3-03の本体runnerとSSEを接続した。共通semaphore/client/preflightを使い、検証済み回答だけを同一transactionで保存する。モデルの停止証拠はsnapshot外の最小owner記録で管理し、不明な残留があれば新しいモデルprocessと対象Repository操作を抑止する。[P3-03検証記録](./verification/2026-12-05-phase-3-p303.md)のとおり、FakeとPostgreSQLで保存・中止・復帰を確認した。[2026-12-07の再検証](./verification/2026-12-07-phase-3-p303.md)では、利用者によるモデル設定切替後に全必須9gateと本体runnerの実Turn・回答保存・Source取得が成功し、P3-03を完了した。QA_ENABLEDの既定falseを維持し、通常Q&Aを有効化しない。
 
 ## 9. Source Code API
 
