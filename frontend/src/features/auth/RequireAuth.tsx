@@ -1,9 +1,20 @@
-import { useQuery } from '@tanstack/react-query'
+import { useEffect } from 'react'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Navigate, Outlet } from 'react-router-dom'
 import { getAuthStatus } from './authApi'
 
 export function RequireAuth() {
   const auth = useQuery({ queryKey: ['auth'], queryFn: getAuthStatus, retry: false })
+
+  const client = useQueryClient()
+  const status = auth.data?.status
+  useEffect(() => {
+    if (status && status !== 'authenticated') {
+      client.removeQueries({ predicate: query =>
+        ['viewerConversations', 'viewerMessages', 'viewerTurns', 'referenceSource'].includes(String(query.queryKey[0])),
+      })
+    }
+  }, [client, status])
 
   if (auth.isPending) return <main className="center-card">認証状態を確認しています…</main>
   if (auth.isError || auth.data.status === 'error') {
