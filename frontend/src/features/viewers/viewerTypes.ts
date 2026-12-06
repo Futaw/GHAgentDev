@@ -45,11 +45,13 @@ export type Viewer = ViewerSummary & {
   }
   sanitized_html: string
   renderer_version: string
+  qa_enabled?: boolean
   repository: {
     id: string
     full_name: string
     github_url: string
     default_branch: string | null
+    latest_commit_sha?: string | null
   }
 }
 export type GenerationJob = {

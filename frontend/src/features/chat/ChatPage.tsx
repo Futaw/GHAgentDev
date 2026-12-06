@@ -1,3 +1,4 @@
+import { isSendKey } from '../../lib/composer'
 import { FormEvent, useEffect, useRef, useState } from 'react'
 import { type ProgressStage, useChatSession } from './chatSessionContext'
 
@@ -127,11 +128,7 @@ export function ChatPage() {
               isComposingRef.current = false
             }}
             onKeyDown={(event) => {
-              const isImeBoundary = event.nativeEvent.keyCode === 229
-              const isImeInput = isComposingRef.current
-                || event.nativeEvent.isComposing
-                || isImeBoundary
-              if (event.key !== 'Enter' || event.shiftKey || isImeInput) return
+              if (!isSendKey(event, isComposingRef.current)) return
               if (send()) event.preventDefault()
             }}
             placeholder="このWorkspaceについて質問する"

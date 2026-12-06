@@ -70,6 +70,7 @@ class ViewerResponse(ViewerSummaryResponse):
     content_json: dict[str, object]
     sanitized_html: str
     renderer_version: str
+    qa_enabled: bool = False
     repository: dict[str, object]
 
 

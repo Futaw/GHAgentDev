@@ -2,7 +2,7 @@
 
 - 文書バージョン: v1.3
 - 更新日: 2026-12-07
-- ステータス: P3-00検証済み、P3-01/02/03完了。P3-03の実モデル再検証成功。Q&A無効、P3-04/05とPhase 3全体は未完了
+- ステータス: P3-00検証済み、P3-01〜04完了。P3-03の実モデル再検証成功。通常Q&Aは無効、P3-05の受入確認が残る
 - 実装基準: Phase 2完了記録を含むmain `ae4102b`
 
 本文書は、Viewerを読みながら追加質問し、回答の根拠を生成元Commitのソースで確認するための契約を定める。[概要仕様](./README.md)、[フロントエンド仕様](./frontend-spec.md)、[バックエンド仕様](./backend-spec.md)のPhase 3を具体化する。Phase 0 Chatは既存の一時Sessionのまま維持する。
@@ -448,7 +448,7 @@ P3-01では3テーブル、履歴REST、受付の内部transaction、idempotency
 
 P3-02では旧refの条件付き保持・欠落復元・削除失敗時の復旧、参照ID限定Source API、上限付き共通Git helper、本体snapshot、共通処理lockと短いGit保護lockを実装した。[P3-02検証記録](./verification/2026-11-30-phase-3-p302.md)に自動試験・実PostgreSQL・本体snapshotの実CLI試験を分けて記載する。snapshot回収の停止証拠と実Q&A runnerはP3-03で接続した。
 
-P3-03では共通preflight/client/semaphore、完了済み履歴の上限、Item/phase別本文抽出、停止確認、検証済み回答の保存CAS、SSE/resetと起動回復を接続した。[P3-03検証記録](./verification/2026-12-05-phase-3-p303.md)に証拠種別と未達条件を記載する。2026-12-05は未対応モデルにより実Turn未達だったが、利用者によるモデル設定切替後、[2026-12-07の再検証](./verification/2026-12-07-phase-3-p303.md)で全必須9gateと本体runnerの実読取り・本文逐次配信・回答保存・固定CommitのSource取得が成功した。P3-03を完了し、P3-04のUIへ進める。通常Q&AはP3-04/05の受入後に利用者が有効化する。後続は最新mainから別の`codex/`ブランチとPRで進める。P3-02のref/reconcile/削除/排他の変更は一体で取り込む。既存Phase 0 Chatの設計を書き換えず、共通部品変更だけ回帰確認する。
+P3-03では共通preflight/client/semaphore、完了済み履歴の上限、Item/phase別本文抽出、停止確認、検証済み回答の保存CAS、SSE/resetと起動回復を接続した。[P3-03検証記録](./verification/2026-12-05-phase-3-p303.md)に証拠種別と未達条件を記載する。2026-12-05は未対応モデルにより実Turn未達だったが、利用者によるモデル設定切替後、[2026-12-07の再検証](./verification/2026-12-07-phase-3-p303.md)で全必須9gateと本体runnerの実読取り・本文逐次配信・回答保存・固定CommitのSource取得が成功した。P3-03を完了した。続く[P3-04](./verification/2026-12-07-phase-3-p304.md)では質問画面とSource Code Viewerを接続し、合成データを使って本番ビルドをChromeで検証した。通常Q&AはP3-04/05の受入後に利用者が有効化する。後続は最新mainから別の`codex/`ブランチとPRで進める。P3-02のref/reconcile/削除/排他の変更は一体で取り込む。既存Phase 0 Chatの設計を書き換えず、共通部品変更だけ回帰確認する。
 
 ## 14. テスト設計
 
@@ -503,7 +503,7 @@ MessagePhaseのenumはcommentary/partial_answer/final_answerであり、provider
 
 snapshotではGit/CLTを使わずrg等で調査できるが、snapshot cwdでのPermission Profileとtool実行は新しい経路である。Phase 2の成功をそのままQ&Aの合格へ流用しない。snapshotを読むための広いroot許可や、最新working treeを使うfallbackは追加しない。
 
-Shikiの導入version、language subset、Vite/CSPとの組合せはP3-04でlockfileとproduction buildにより固定する。本文の正しさ、Snapshotから除外したfileへの質問、履歴上限による文脈不足は回答のlimitationsとUIで伝え、無制限の探索や自動要約を追加しない。
+P3-04でShiki 3.23.0を固定した。Python、JavaScript、TypeScript、JSX、TSX、JSON、Bash、YAMLを同梱し、JavaScript engineと固定CSSクラスで表示する。他の言語は行番号付きplain textで表示する。本文の正しさ、Snapshotから除外したfileへの質問、履歴上限による文脈不足は回答のlimitationsとUIで伝え、無制限の探索や自動要約を追加しない。
 
 ## 17. 参照資料
 

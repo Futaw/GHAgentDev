@@ -71,11 +71,13 @@ async def get_viewer(request: Request, viewer_id: UUID) -> ViewerResponse:
         content_json=viewer.content_json,
         sanitized_html=viewer.sanitized_html,
         renderer_version=viewer.renderer_version,
+        qa_enabled=request.app.state.settings.qa_enabled,
         repository={
             "id": repository.id,
             "full_name": f"{repository.owner}/{repository.name}",
             "github_url": repository.canonical_github_url,
             "default_branch": repository.default_branch,
+            "latest_commit_sha": repository.latest_commit_sha,
         },
     )
 
