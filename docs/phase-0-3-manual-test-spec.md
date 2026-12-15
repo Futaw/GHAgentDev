@@ -6,7 +6,7 @@
 
 ### アプリを開く
 
-1. BackendとFrontendが起動済みなら、[アプリ画面](http://127.0.0.1:5173)を開きます。初回セットアップや起動が必要なら、[Phase 2ガイドの準備](./phase-2-manual-test-guide.md#2-実行前の準備)と[アプリの起動](./phase-2-manual-test-guide.md#3-アプリの起動と事前確認)を参照してください。
+1. BackendとFrontendが起動済みなら、Frontendを起動したターミナルに表示されているURLを開きます。既定のURLは [http://localhost:5173/](http://localhost:5173/) です。初回セットアップや起動が必要なら、[Phase 2ガイドの準備](./phase-2-manual-test-guide.md#2-実行前の準備)と[アプリの起動](./phase-2-manual-test-guide.md#3-アプリの起動と事前確認)を参照してください。
 2. Phase 0用に、`TEST_CHAT_WORKSPACE`が非機密の試験用ディレクトリを指していることを確認します。内容が分かる短いUTF-8の`README.md`があると、回答を照合できます。
 3. Phase 1以降は、PostgreSQLのDBがUTF-8で、`.venv/bin/alembic current`がコードのheadを示すことを確認します。PR #44取り込み時点のheadは `20261130_0003` です。適用が必要な場合は接続先を確認し、[Migration手順](./phase-2-manual-test-guide.md#23-postgresqlとmigration)に従います。
 4. Phase 2・3の生成と質問には、検証済みの固定CLI・モデル・権限設定と、有効なCodex認証を使います。受入検証時の環境はCodex CLI 0.164.0、モデル `gpt-6.1-terra` でした。通常画面の試験には `GENERATION_ENABLED=true` と `QA_ENABLED=true` が必要です。未設定の場合は、[P3-05の安全性検証結果](./verification/2026-12-07-phase-3-p305.md)と[通常環境の有効化手順](./phase-3-manual-test-guide.md#通常環境での利用者受入)を確認してください。
