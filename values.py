@@ -1,1 +1,0 @@
-FIXTURE_VALUE = 99
