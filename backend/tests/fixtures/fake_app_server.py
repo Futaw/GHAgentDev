@@ -138,7 +138,12 @@ for raw_line in sys.stdin:
                     "params": {
                         "threadId": "thr_test",
                         "turnId": "turn_test",
-                        "item": {"type": "agentMessage", "text": delta},
+                        "item": {
+                            "type": "agentMessage",
+                            "id": "item_test",
+                            "phase": "final_answer",
+                            "text": delta,
+                        },
                     },
                 }
             )

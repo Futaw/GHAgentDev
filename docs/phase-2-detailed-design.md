@@ -905,7 +905,7 @@ Repository削除は既存のprocess内Lockを取得した後、Repository行をl
 3. Repository状態、Workspace、JobのCommit SHAを再確認し、`queued -> running`を確定する。
 4. 一時Git refを作成し、CommitをGeneration中に保持する。
 5. 対象cwdの有効設定を検査し、Threadを作成する。14.4のruntime検査合格後だけTurnを開始する。
-6. 最終agent messageを蓄積する。
+6. agentMessageの完了通知をItem IDごとに保持する。commentaryとpartial_answerを除外し、final_answerの完了textを使う。phaseがnullの場合は、Turn完了時にViewerDocumentとして検証できる候補が1件だけであれば採用する。候補を連結しない。複数の最終候補・不一致・容量超過は文書検証失敗として扱う。
 7. Turnの`completed`を確認する。
 8. ViewerDocumentをparseし、構造とSourceReferenceを検証する。
 9. 必要な場合だけschema修正Turnを1回実行する。
