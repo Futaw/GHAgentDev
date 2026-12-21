@@ -366,6 +366,8 @@ blockは`paragraph`、`bullet_list`、`key_value`、`table`、`code`、`callout`
 
 Codexへの送信用Schemaは共通の`codex/output_schema.py`で生成する。Pydanticのtagged unionは送信用にだけ`anyOf`へ変換し、`discriminator`を除く。各blockの相異なる必須type、追加field拒否、受信後の厳密な検証を維持する。モデル開始時のSchema拒否は`CODEX_OUTPUT_SCHEMA_INVALID / retryable:false`、生成文書の検証失敗は`DOCUMENT_SCHEMA_INVALID`として区別する。生エラーを出さず、固定分類とtrace IDを記録する。
 
+生成文書は完了したagentMessageのfinal_answerから取得する。phaseがnullの場合は、有効な文書が1件だけならTurn完了後に採用する。作業途中の説明文が文書検証へ混入する問題の再現と修正は[2026-12-21の検証記録](./verification/2026-12-21-generation-final-message.md)を参照する。
+
 ### 7.5 HTML renderer
 
 - 入力はvalidation済みViewerDocumentのみ

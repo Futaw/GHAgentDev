@@ -54,9 +54,64 @@ class TurnCapture:
     job_id: UUID | None = None
     turn_id: str | None = None
     terminal_status: str | None = None
-    chunks: list[str] = field(default_factory=list)
+    messages: dict[str, tuple[str | None, str]] = field(default_factory=dict)
+    message_bytes: int = 0
+    invalid_output: bool = False
     completed: asyncio.Future[str] | None = None
     approval_rejected: bool = False
+
+    def record_message(self, item: dict[str, Any], max_bytes: int) -> None:
+        if item.get("type") != "agentMessage":
+            return
+        phase = item.get("phase")
+        if phase in ("commentary", "partial_answer"):
+            return
+        identity, raw = item.get("id"), item.get("text")
+        if (
+            phase not in (None, "final_answer")
+            or not isinstance(identity, str)
+            or not identity
+            or len(identity) > 255
+            or not isinstance(raw, str)
+        ):
+            self.invalid_output = True
+            return
+        previous = self.messages.get(identity)
+        if previous is not None:
+            if previous != (phase, raw):
+                self.invalid_output = True
+            return
+        try:
+            size = len(raw.encode("utf-8"))
+        except UnicodeError:
+            self.invalid_output = True
+            return
+        if len(self.messages) >= 256 or self.message_bytes + size > max_bytes:
+            self.invalid_output = True
+            return
+        self.messages[identity] = (phase, raw)
+        self.message_bytes += size
+
+    def document_output(self, max_bytes: int) -> str:
+        if self.invalid_output:
+            return ""
+        finals = [raw for phase, raw in self.messages.values() if phase == "final_answer"]
+        if finals:
+            return finals[0] if len(finals) == 1 else ""
+        # Older/nullable phase producers may send multiple agent messages.
+        # Only an unambiguous valid document can be selected at completion.
+        candidates = []
+        for _, raw in self.messages.values():
+            try:
+                parse_viewer_document(raw, max_bytes)
+            except (ValidationError, ValueError):
+                continue
+            candidates.append(raw)
+        if len(candidates) == 1:
+            return candidates[0]
+        if len(self.messages) == 1:
+            return next(iter(self.messages.values()))[1]
+        return ""
 
 
 class GenerationRunner:
@@ -362,6 +417,13 @@ class GenerationRunner:
             try:
                 return parse_viewer_document(raw, self.settings.viewer_document_max_bytes)
             except (ValidationError, ValueError) as first_error:
+                LOGGER.warning(
+                    "Generation document validation failed "
+                    "job_id=%s trace_id=%s attempt=initial classification=%s",
+                    job.id,
+                    job.id,
+                    _validation_classification(raw, first_error),
+                )
                 fields = _validation_fields(first_error)
                 raw = await self._turn(
                     job,
@@ -372,6 +434,13 @@ class GenerationRunner:
                 try:
                     return parse_viewer_document(raw, self.settings.viewer_document_max_bytes)
                 except (ValidationError, ValueError) as exc:
+                    LOGGER.warning(
+                        "Generation document validation failed "
+                        "job_id=%s trace_id=%s attempt=repair classification=%s",
+                        job.id,
+                        job.id,
+                        _validation_classification(raw, exc),
+                    )
                     raise GenerationRunError(
                         "DOCUMENT_SCHEMA_INVALID",
                         "生成結果の形式を検証できませんでした。",
@@ -401,7 +470,9 @@ class GenerationRunner:
             raise GenerationSecurityError("turn_preflight_failed") from exc
         capture.turn_id = None
         capture.terminal_status = None
-        capture.chunks.clear()
+        capture.messages.clear()
+        capture.message_bytes = 0
+        capture.invalid_output = False
         capture.approval_rejected = False
         capture.completed = asyncio.get_running_loop().create_future()
         result = await self.codex.request(
@@ -479,10 +550,10 @@ class GenerationRunner:
         turn_id = params.get("turnId") or params.get("turn", {}).get("id")
         if capture.turn_id and turn_id and capture.turn_id != turn_id:
             return
-        if method == "item/agentMessage/delta":
-            delta = params.get("delta")
-            if isinstance(delta, str):
-                capture.chunks.append(delta)
+        if method == "item/completed" and params["item"].get("type") == "agentMessage":
+            # Viewer generation is published only after final validation. Use
+            # complete item text, avoiding commentary/delta concatenation.
+            capture.record_message(params["item"], self.settings.viewer_document_max_bytes)
         elif method == "turn/completed" and capture.completed and not capture.completed.done():
             items = params.get("turn", {}).get("items", [])
             if not isinstance(items, list) or any(
@@ -499,7 +570,12 @@ class GenerationRunner:
             if status in {"completed", "failed", "interrupted"}:
                 capture.terminal_status = status
             if status == "completed" and not capture.approval_rejected:
-                capture.completed.set_result("".join(capture.chunks))
+                for item in items:
+                    if item.get("type") == "agentMessage":
+                        capture.record_message(item, self.settings.viewer_document_max_bytes)
+                capture.completed.set_result(
+                    capture.document_output(self.settings.viewer_document_max_bytes)
+                )
             elif (
                 status == "interrupted"
                 and capture.job_id is not None
@@ -630,5 +706,18 @@ class GenerationRunner:
 
 def _validation_fields(error: Exception) -> list[str]:
     if isinstance(error, ValidationError):
-        return [".".join(map(str, item["loc"])) for item in error.errors()]
+        return [".".join(map(str, item["loc"])) or "document" for item in error.errors()]
     return ["document"]
+
+
+def _validation_classification(raw: str, error: Exception) -> str:
+    if not raw:
+        return "unusable_output"
+    if isinstance(error, ValidationError):
+        if any(
+            item["type"] == "json_invalid"
+            for item in error.errors(include_input=False, include_context=False, include_url=False)
+        ):
+            return "invalid_json"
+        return "invalid_document"
+    return "document_limit"

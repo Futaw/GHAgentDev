@@ -164,6 +164,16 @@ class StructuredCodex:
         if self.fault in {"turn_deadline", "turn_deadline_cleanup", "cancel_wait"}:
             return
         await asyncio.sleep(0)
+        raw = json.dumps(
+            {} if self.fault == "repair_success" and self.turn_count == 1 else self.document,
+            ensure_ascii=False,
+        )
+        answer_item = {
+            "type": "agentMessage",
+            "id": "answer-fixture",
+            "phase": None if self.fault in {"null_phase", "ambiguous_null"} else "final_answer",
+            "text": raw,
+        }
         messages = [
             (
                 "item/started",
@@ -186,7 +196,16 @@ class StructuredCodex:
                 {
                     "threadId": "thread-generation",
                     "turnId": "turn-generation",
-                    "delta": json.dumps(self.document, ensure_ascii=False),
+                    "itemId": "answer-fixture",
+                    "delta": raw,
+                },
+            ),
+            (
+                "item/completed",
+                {
+                    "threadId": "thread-generation",
+                    "turnId": "turn-generation",
+                    "item": answer_item,
                 },
             ),
             (
@@ -201,6 +220,45 @@ class StructuredCodex:
                 },
             ),
         ]
+        if self.fault in {"commentary", "null_phase"}:
+            messages[2:2] = [
+                (
+                    "item/agentMessage/delta",
+                    {
+                        "threadId": "thread-generation",
+                        "turnId": "turn-generation",
+                        "itemId": "commentary-fixture",
+                        "delta": "調査しています。",
+                    },
+                ),
+                (
+                    "item/completed",
+                    {
+                        "threadId": "thread-generation",
+                        "turnId": "turn-generation",
+                        "item": {
+                            "type": "agentMessage",
+                            "id": "commentary-fixture",
+                            "phase": None if self.fault == "null_phase" else "commentary",
+                            "text": "調査しています。",
+                        },
+                    },
+                ),
+            ]
+        if self.fault == "final_without_delta":
+            messages.pop(2)
+        if self.fault in {"ambiguous_final", "ambiguous_null"}:
+            messages.insert(
+                -1,
+                (
+                    "item/completed",
+                    {
+                        "threadId": "thread-generation",
+                        "turnId": "turn-generation",
+                        "item": {**answer_item, "id": "second-answer-fixture"},
+                    },
+                ),
+            )
         if self.fault.startswith("reject_"):
             self.rejection_count += 1
             await asyncio.gather(
@@ -275,6 +333,12 @@ async def git(path: Path, *arguments: str) -> str:
     "fault",
     [
         "none",
+        "commentary",
+        "null_phase",
+        "final_without_delta",
+        "repair_success",
+        "ambiguous_final",
+        "ambiguous_null",
         "database_encoding",
         "save_database_error",
         "baseline",
@@ -482,6 +546,12 @@ async def test_generation_api_saves_only_validated_viewer(
                     break
                 await asyncio.sleep(0.02)
             await asyncio.gather(*list(app.state.generation_service.runner.tasks.values()))
+            if fault in {"commentary", "null_phase", "final_without_delta", "repair_success"}:
+                assert detail.json()["status"] == "completed", detail.json()
+                assert codex.turn_count == (2 if fault == "repair_success" else 1)
+                viewer = await client.get(f"/api/viewers/{detail.json()['viewer_id']}")
+                assert viewer.json()["content_json"] == document
+                return
             if fault == "large_jsonl":
                 assert detail.json()["status"] == "completed", detail.json()
                 viewer_id = detail.json()["viewer_id"]
@@ -522,6 +592,8 @@ async def test_generation_api_saves_only_validated_viewer(
                     "turn_deadline_cleanup": "CODEX_TIMEOUT",
                     "transport_disconnect": "CODEX_UNAVAILABLE",
                     "transport_cleanup": "CODEX_UNAVAILABLE",
+                    "ambiguous_final": "DOCUMENT_SCHEMA_INVALID",
+                    "ambiguous_null": "DOCUMENT_SCHEMA_INVALID",
                 }
                 assert error["code"] == expected.get(fault, "CODEX_SANDBOX_UNSUPPORTED"), (
                     detail.json()
@@ -559,6 +631,13 @@ async def test_generation_api_saves_only_validated_viewer(
                     assert codex.turn_count == 0
                 if fault == "repair_change":
                     assert codex.turn_count == 1
+                if fault in {"ambiguous_final", "ambiguous_null"}:
+                    assert codex.turn_count == 2
+                    assert "attempt=initial classification=unusable_output" in caplog.text
+                    assert "attempt=repair classification=unusable_output" in caplog.text
+                    assert not await git(
+                        repository, "for-each-ref", "--format=%(refname)", "refs/repospec/"
+                    )
                 if fault in {"thread_timeout", "turn_timeout", "turn_deadline"}:
                     assert codex.discard_count >= 1
                 return
