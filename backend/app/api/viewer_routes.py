@@ -6,7 +6,6 @@ from uuid import UUID
 from fastapi import APIRouter, Header, Request, Response, status
 from fastapi.responses import StreamingResponse
 
-from backend.app.api.routes import _event_id, _event_stream
 from backend.app.api.viewer_schemas import (
     AppearanceRequest,
     GenerationJobResponse,
@@ -16,6 +15,7 @@ from backend.app.api.viewer_schemas import (
     ViewerSummaryResponse,
 )
 from backend.app.generation.service import GenerationService
+from backend.app.streaming import cursor_value, loss_aware_response
 from backend.app.viewers.options import viewer_options
 
 router = APIRouter(prefix="/api", tags=["viewers"])
@@ -124,19 +124,27 @@ async def get_generation_job(request: Request, job_id: UUID) -> GenerationJobRes
 async def generation_job_events(
     request: Request,
     job_id: UUID,
+    after: str | None = None,
     last_event_id: Annotated[str | None, Header(alias="Last-Event-ID")] = None,
 ) -> StreamingResponse:
-    await _service(request).get_job(job_id)
-    return StreamingResponse(
-        _event_stream(
-            request,
-            _service(request).runner.event_buffer(job_id),
-            request.app.state.settings.sse_heartbeat_seconds,
-            _event_id(last_event_id),
-            {"job.completed", "job.failed", "job.cancelled"},
-        ),
-        media_type="text/event-stream",
-        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    service = _service(request)
+    cursor = cursor_value(after, last_event_id)
+    await service.get_job(job_id)
+
+    async def is_active():
+        job = await service.store.get_job(job_id)
+        return job is not None and job.status in {"queued", "running"}
+
+    return loss_aware_response(
+        request,
+        identity_field="job_id",
+        identity=job_id,
+        cursor=cursor,
+        get_buffer=lambda: service.runner.events.get(job_id),
+        is_active=is_active,
+        terminal_events={"job.completed", "job.failed", "job.cancelled"},
+        heartbeat_seconds=request.app.state.settings.sse_heartbeat_seconds,
+        limiter=request.app.state.stream_limiter,
     )
 
 

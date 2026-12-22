@@ -54,7 +54,7 @@ export function getMessages(viewerId: string, conversation: string, before: numb
 }
 
 export const getTurn = (id: string, signal: AbortSignal) =>
-  api<ViewerTurn>(`/api/viewer-turns/${id}`, { signal })
+  api<ViewerTurn>(`/api/viewer-turns/${id}`, { cache: 'no-store', signal: AbortSignal.any([signal, AbortSignal.timeout(10000)]) })
 
 export const sendQuestion = (viewerId: string, revision: number, content: string, key: string) =>
   api<ViewerTurn>(`/api/viewers/${viewerId}/messages`, {

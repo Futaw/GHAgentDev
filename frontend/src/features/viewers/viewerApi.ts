@@ -34,8 +34,8 @@ export const updateViewerAppearance = (
 })
 export const deleteViewer = (viewerId: string) =>
   api<void>(`/api/viewers/${viewerId}`, { method: 'DELETE' })
-export const getGenerationJob = (jobId: string) =>
-  api<GenerationJob>(`/api/generation-jobs/${jobId}`)
+export const getGenerationJob = (jobId: string, signal?: AbortSignal) =>
+  api<GenerationJob>(`/api/generation-jobs/${jobId}`, { cache: 'no-store', signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(10000)]) : AbortSignal.timeout(10000) })
 export const cancelGenerationJob = (jobId: string) =>
   api<GenerationJob>(`/api/generation-jobs/${jobId}/cancel`, { method: 'POST' })
 export const retryGenerationJob = (jobId: string, key: string) =>

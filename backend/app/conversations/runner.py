@@ -96,6 +96,10 @@ class QaRunner:
             if now >= expires:
                 self.events.pop(identity, None)
                 self.expires.pop(identity, None)
+        while len(self.expires) > 128:
+            identity = next(iter(self.expires))
+            self.events.pop(identity, None)
+            self.expires.pop(identity, None)
 
     def event_buffer(self, identity):
         self.prune()
@@ -109,6 +113,7 @@ class QaRunner:
         await self.event_buffer(identity).publish(kind, {"turn_id": str(identity), **values})
         if kind in {"turn.completed", "turn.failed", "turn.cancelled"}:
             self.expires[identity] = time.monotonic() + 600
+            self.prune()
 
     async def phase(self, identity, phase, **values):
         if not await self.store.set_phase(identity, phase, **values):

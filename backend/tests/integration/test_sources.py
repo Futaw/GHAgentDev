@@ -739,3 +739,57 @@ async def test_source_rejects_managed_repository_and_git_symlinks(sources, targe
     with pytest.raises(SourceError) as caught:
         await source.read("viewer", viewer.id, "src-main", 1, 0)
     assert caught.value.code == "SOURCE_COMMIT_UNAVAILABLE"
+
+
+@pytest.mark.parametrize("status", ["queued", "running"])
+async def test_generation_restart_restores_terminal_job_without_replaying(sources, status):
+    from datetime import UTC, datetime
+
+    from backend.app.generation.models import GenerationJobModel
+    from backend.app.viewers.git_refs import generation_ref
+    from backend.tests.integration.test_generation_api import StructuredCodex
+
+    svc, viewer, repo, path, commit_a, commit_b, refs, _, _, _ = sources
+    identity = uuid4()
+    now = datetime.now(UTC)
+    async with svc.store.sessions() as session:
+        session.add(
+            GenerationJobModel(
+                id=identity,
+                repository_id=repo.id,
+                viewer_id=viewer.id,
+                operation="regenerate",
+                status=status,
+                current_phase="analyzing_repository",
+                request="fixture",
+                document_type="technical_guide",
+                detail_level="standard",
+                target_audience="engineer",
+                theme_slug="editorial",
+                density="compact",
+                base_viewer_revision=1,
+                commit_sha=commit_b,
+                idempotency_key="crash-fixture",
+                request_hash="a" * 64,
+                created_at=now,
+                updated_at=now,
+            )
+        )
+        await session.commit()
+    await refs.create(str(path), generation_ref(identity), commit_b)
+    codex = StructuredCodex(generation_document())
+    app = create_app(svc.settings, codex)
+    async with app.router.lifespan_context(app):
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app), base_url="http://fixture"
+        ) as client:
+            url = f"/api/generation-jobs/{identity}"
+            response = await client.get(f"{url}/events", headers={"Last-Event-ID": "10"})
+            assert "event: stream.reset" in response.text and "terminal" in response.text
+            assert "id:" not in response.text
+            job = (await client.get(url)).json()
+            assert job["status"] == "failed" and job["error"]["code"] == "OPERATION_INTERRUPTED"
+            assert codex.turn_count == 0
+            assert (await client.get(f"/api/viewers/{viewer.id}")).json()["content_revision"] == 1
+            assert await refs.resolve(str(path), viewer_revision_ref(viewer.id, 1)) == commit_a
+            assert await refs.resolve(str(path), generation_ref(identity)) is None

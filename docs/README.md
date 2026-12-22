@@ -121,7 +121,7 @@ Phase 2の生成・検証・保存はPR #24でmainへマージ済みである。
 - E2Eテスト
 - 大規模Repositoryのタイムアウト・キャンセル・容量制限
 
-[Phase 4詳細設計](./phase-4-detailed-design.md)に実装順序と完了条件を定める。P4-01では取得済みCommitとViewer生成元の比較を3画面に追加し、同期・再生成後の表示と固定Commitの履歴保持を検証した（[P4-01検証記録](./verification/2026-12-22-phase-4-p401.md)）。
+[Phase 4詳細設計](./phase-4-detailed-design.md)に実装順序と完了条件を定める。P4-01では取得済みCommitとViewer生成元の比較を3画面に追加し、同期・再生成後の表示と固定Commitの履歴保持を検証した（[P4-01検証記録](./verification/2026-12-22-phase-4-p401.md)）。P4-02ではChatの再読み込み復帰・送信の重複防止、3系統のSSE resetとREST復元、単一workerのWorkspace所有権を実装した（[P4-02検証記録](./verification/2026-12-23-phase-4-p402.md)）。
 
 ## 5. Viewerコンテンツ方式
 

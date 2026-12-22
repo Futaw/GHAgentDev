@@ -77,9 +77,11 @@ export function QuestionPane({ viewer, openSource }: {
     queryKey: ['viewerTurns', turnId], enabled: Boolean(turnId),
     queryFn: ({ signal }) => getTurn(turnId!, signal),
     refetchInterval: query => isActive(query.state.data ?? candidate) ? 5000 : false,
-    refetchIntervalInBackground: true, retry: false, meta: { viewerId: id },
+    refetchIntervalInBackground: true, retry: 2, retryDelay: attempt => Math.min(1000 * 2 ** attempt, 5000), meta: { viewerId: id },
   })
-  const active = status.data ?? candidate
+  const savedTerminal = history.data?.pages.flatMap(page => page.turns ?? [])
+    .find(turn => turn.id === turnId && !isActive(turn))
+  const active = savedTerminal ?? status.data ?? candidate
   const invalidate = useCallback(() => {
     void client.invalidateQueries({ queryKey: ['viewerMessages', id] })
     void client.invalidateQueries({ queryKey: ['viewerConversations', id] })
@@ -178,7 +180,7 @@ export function QuestionPane({ viewer, openSource }: {
         {turn.history_truncated_pairs > 0 && <small>過去の質問と回答 {turn.history_truncated_pairs} 組を省略しました。</small>}
         {isActive(turn) && turn.id === active?.id && <>
           <ActiveAnswer key={turn.id} turn={turn} refresh={refresh} />
-          {status.isError && <RequestError error={status.error} />}
+          {status.isError && <div><RequestError error={status.error} /><button className="secondary" onClick={() => void status.refetch()}>状態を再取得</button></div>}
           <button className="secondary" disabled={busy || !!turn.cancel_requested_at}
             onClick={() => void perform(() => cancelTurn(turn.id), 'cancel')}>中止</button>
         </>}
