@@ -18,6 +18,7 @@ export type Repository = {
   last_synced_at: string | null
   last_error: RepositoryError | null
   viewer_count: number
+  viewer_freshness_counts: { outdated: number; unknown: number }
   created_at: string
   updated_at: string
 }

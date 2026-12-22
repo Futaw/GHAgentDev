@@ -4,6 +4,7 @@ import { Link, useNavigate, useParams } from 'react-router-dom'
 import { deleteViewer, getViewer, regenerateViewer, updateViewerAppearance } from './viewerApi'
 import { ViewerAppearanceDialog } from './ViewerAppearanceDialog'
 import { ViewerDeleteDialog } from './ViewerDeleteDialog'
+import { ViewerFreshnessNotice } from './ViewerFreshness'
 import { GenerationError } from '../generation/GenerationError'
 import { sanitizeViewerHtml } from './viewerSanitizer'
 import { QuestionPane } from '../conversations/QuestionPane'
@@ -37,14 +38,14 @@ function ViewerContent({ viewerId }: { viewerId: string }) {
   const [collapsed, setCollapsed] = useState(false)
   const tabs = useId()
   const wide = useSyncExternalStore(subscribeWidth, isWideViewer)
-  const viewer = useQuery({ queryKey: ['viewers', viewerId], queryFn: () => getViewer(viewerId), retry: false })
+  const viewer = useQuery({ queryKey: ['viewers', viewerId], queryFn: () => getViewer(viewerId), retry: false, refetchOnMount: 'always', refetchOnWindowFocus: 'always', refetchInterval: query => ['pending', 'cloning', 'syncing'].includes(query.state.data?.repository_status ?? '') ? 2_000 : false })
   const regenerate = useMutation({ retry: false, mutationFn: () => regenerateViewer(viewerId, crypto.randomUUID()), onSuccess: (job) => navigate(`/jobs/${job.id}`) })
   const appearance = useMutation({ mutationFn: (value: { theme_slug: string; density: string }) => updateViewerAppearance(viewerId, value), onSuccess: () => { setAppearanceOpen(false); void queryClient.invalidateQueries({ queryKey: ['viewers', viewerId] }) } })
   const remove = useMutation({ mutationFn: () => deleteViewer(viewerId), onSuccess: () => { queryClient.removeQueries({ predicate: query => {
     const [kind, id] = query.queryKey
     return ((kind === 'viewerMessages' || kind === 'viewerConversations') && id === viewerId) ||
       (kind === 'viewerTurns' && query.meta?.viewerId === viewerId)
-  } }); if (viewer.data) navigate(`/repositories/${viewer.data.repository_id}`) } })
+  } }); void queryClient.invalidateQueries({ queryKey: ['repositories'] }); if (viewer.data) navigate(`/repositories/${viewer.data.repository_id}`) } })
   const html = useMemo(() => ({ __html: sanitizeViewerHtml(viewer.data?.sanitized_html ?? '') }), [viewer.data?.sanitized_html])
   if (viewer.isPending) return <main className="page-shell"><div className="panel">Viewerを読み込んでいます…</div></main>
   if (!viewer.data) return <main className="page-shell"><div className="error-card">Viewerを取得できませんでした。<button onClick={() => void viewer.refetch()}>再試行</button></div></main>
@@ -61,6 +62,7 @@ function ViewerContent({ viewerId }: { viewerId: string }) {
       <div className="viewer-actions"><button className="secondary" onClick={() => setAppearanceOpen(true)}>表示設定</button><button className="secondary" disabled={regenerate.isPending} onClick={() => regenerate.mutate()}>再生成</button><button className="danger-outline" onClick={() => setDeleteOpen(true)}>削除</button></div>
       <dl className="viewer-metadata"><div><dt>Branch</dt><dd>{value.repository.default_branch ?? '—'}</dd></div><div><dt>Commit</dt><dd><a className="mono" href={commitUrl} target="_blank" rel="noopener noreferrer">{value.commit_sha.slice(0, 12)} ↗</a></dd></div><div><dt>Type / Detail</dt><dd>{value.document_type} / {value.detail_level}</dd></div><div><dt>Audience</dt><dd>{value.target_audience}</dd></div><div><dt>Theme / Density</dt><dd>{value.theme_slug} / {value.density}</dd></div><div><dt>Updated</dt><dd>{new Date(value.updated_at).toLocaleString()}</dd></div></dl>
     </header>
+    <ViewerFreshnessNotice viewer={value} />
     {regenerate.isError && <GenerationError error={regenerate.error} />}
     {!wide && <div className="viewer-mobile-tabs" role="tablist" aria-label="Viewer">
       {[false, true].map(question => <button type="button" className="secondary" key={String(question)}

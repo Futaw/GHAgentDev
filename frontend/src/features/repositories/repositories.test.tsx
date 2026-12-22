@@ -20,6 +20,7 @@ const repository = (status: Repository['status']): Repository => ({
   last_synced_at: status === 'ready' ? '2026-09-30T03:00:00Z' : null,
   last_error: status === 'failed' ? { code: 'CLONE_FAILED', message: 'Cloneできませんでした。', retryable: true } : null,
   viewer_count: 0,
+  viewer_freshness_counts: { outdated: 0, unknown: 0 },
   created_at: '2026-09-30T02:59:50Z',
   updated_at: '2026-09-30T03:00:00Z',
 })
@@ -147,3 +148,47 @@ describe('Repository pages', () => {
     expect(screen.getByText('関連するViewerを先に削除してください。')).toBeInTheDocument()
   })
 })
+
+it('shows mismatched and unknown Viewer counts together with Repository failure', async () => {
+  vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({ items: [{
+    ...repository('failed'), viewer_count: 3, viewer_freshness_counts: { outdated: 1, unknown: 2 },
+  }] }))
+  renderWithClient(<RepositoryListPage />)
+  expect(await screen.findByText('取得済みCommitと異なるViewer: 1件')).toBeInTheDocument()
+  expect(screen.getByText('Commitを比較できないViewer: 2件')).toBeInTheDocument()
+  expect(screen.getByText('Cloneできませんでした。')).toBeInTheDocument()
+})
+
+it('refreshes the Viewer comparison when synchronizing and shows Viewers even on failure', async () => {
+  const user = userEvent.setup()
+  const a = 'a'.repeat(40)
+  const b = 'b'.repeat(40)
+  let state: Repository = { ...repository('ready'), viewer_count: 1, latest_commit_sha: a }
+  const request = vi.spyOn(globalThis, 'fetch').mockImplementation(async (path, init) => {
+    if (init?.method === 'POST') {
+      state = { ...state, status: 'syncing' }
+      return Response.json(state)
+    }
+    if (String(path).endsWith('/viewers')) return Response.json({ items: [{
+      id: 'fixture-viewer', title: 'Fixture Viewer', summary: 'Fixture', document_type: 'technical_guide',
+      commit_sha: a, latest_commit_sha: state.latest_commit_sha, last_synced_at: state.last_synced_at,
+      freshness: state.latest_commit_sha === a ? 'current' : 'outdated',
+    }] })
+    return Response.json(state)
+  })
+  renderWithClient(<Routes><Route path="/repositories/:repositoryId" element={<RepositoryDetailPage />} /></Routes>, `/repositories/${state.id}`)
+  expect(await screen.findByText('取得済みCommitと一致')).toBeInTheDocument()
+  await user.click(screen.getByRole('button', { name: '最新コードを取得' }))
+  await screen.findByText('Repositoryを準備しています')
+  state = { ...state, status: 'failed', latest_commit_sha: a, last_error: { code: 'SYNC_FAILED', message: '同期失敗', retryable: true } }
+  expect(await screen.findByText('同期失敗', {}, { timeout: 3500 })).toBeInTheDocument()
+  expect(screen.getByText('Fixture Viewer')).toBeInTheDocument()
+  expect(screen.getByText('取得済みCommitと一致')).toBeInTheDocument()
+  await user.click(screen.getByRole('button', { name: '再試行' }))
+  await screen.findByText('Repositoryを準備しています')
+  state = { ...state, status: 'ready', latest_commit_sha: b, last_error: null }
+  expect(await screen.findByText('取得済みCommitと異なります', {}, { timeout: 3500 })).toBeInTheDocument()
+  expect(screen.getByText(`生成元: ${a}`)).toBeInTheDocument()
+  expect(screen.getByText(`取得済み: ${b}`)).toBeInTheDocument()
+  expect(request.mock.calls.some(([path]) => String(path).endsWith('/viewers'))).toBe(true)
+}, 10000)

@@ -5,13 +5,14 @@ from contextlib import nullcontext
 from datetime import UTC, datetime, timedelta
 from uuid import UUID
 
-from sqlalchemy import delete, exists, func, select, text, update
+from sqlalchemy import delete, exists, select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from backend.app.conversations.models import ConversationModel
 from backend.app.generation.models import GenerationJobModel, GenerationStatus, ViewerModel
 from backend.app.repositories.models import RepositoryModel, RepositoryStatus
 from backend.app.repositories.reservations import has_active_operation
+from backend.app.viewers.freshness import freshness_expression
 
 
 class GenerationReservationError(RuntimeError):
@@ -41,25 +42,30 @@ class GenerationStore:
         async with self.sessions() as session:
             return await session.get(ViewerModel, viewer_id)
 
-    async def list_viewers(self, repository_id: UUID) -> list[ViewerModel]:
+    async def list_viewers_with_repository(
+        self, repository_id: UUID
+    ) -> list[tuple[ViewerModel | None, RepositoryModel, str]]:
         async with self.sessions() as session:
-            result = await session.scalars(
-                select(ViewerModel)
-                .where(ViewerModel.repository_id == repository_id)
+            result = await session.execute(
+                select(ViewerModel, RepositoryModel, freshness_expression())
+                .select_from(RepositoryModel)
+                .outerjoin(ViewerModel, ViewerModel.repository_id == RepositoryModel.id)
+                .where(RepositoryModel.id == repository_id)
                 .order_by(ViewerModel.updated_at.desc())
             )
-            return list(result)
+            return [(viewer, repository, freshness) for viewer, repository, freshness in result]
 
-    async def count_viewers(self, repository_id: UUID) -> int:
+    async def get_viewer_with_repository(
+        self, viewer_id: UUID
+    ) -> tuple[ViewerModel, RepositoryModel, str] | None:
         async with self.sessions() as session:
-            return int(
-                await session.scalar(
-                    select(func.count())
-                    .select_from(ViewerModel)
-                    .where(ViewerModel.repository_id == repository_id)
-                )
-                or 0
+            result = await session.execute(
+                select(ViewerModel, RepositoryModel, freshness_expression())
+                .join(RepositoryModel, RepositoryModel.id == ViewerModel.repository_id)
+                .where(ViewerModel.id == viewer_id)
             )
+            row = result.one_or_none()
+            return tuple(row) if row is not None else None
 
     async def get_job(self, job_id: UUID) -> GenerationJobModel | None:
         async with self.sessions() as session:

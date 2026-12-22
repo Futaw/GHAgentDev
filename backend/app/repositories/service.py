@@ -192,6 +192,17 @@ class RepositoryService:
         except SQLAlchemyError as exc:
             raise DatabaseUnavailableError from exc
 
+    async def with_viewer_counts(
+        self, repository_id: UUID | None = None
+    ) -> list[tuple[RepositoryModel, int, int, int]]:
+        try:
+            rows = await self.store.with_viewer_counts(repository_id)
+        except SQLAlchemyError as exc:
+            raise DatabaseUnavailableError from exc
+        if repository_id is not None and not rows:
+            raise RepositoryNotFoundError("Repositoryが見つかりません。")
+        return rows
+
     async def get(self, repository_id: UUID) -> RepositoryModel:
         try:
             model = await self.store.get(repository_id)

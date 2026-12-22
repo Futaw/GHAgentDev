@@ -173,6 +173,7 @@ Chatを初めて開いたときのSession作成は1回だけ自動実行する�
 - 最終同期日時
 - Viewer数
 - Clone/Sync状態
+- P4-01: 取得済みCommitと異なるViewer件数、比較不能のViewer件数（該当時）
 
 状態は`pending | cloning | ready | syncing | failed`を識別できる表示にする。
 
@@ -191,6 +192,7 @@ Chatを初めて開いたときのSession作成は1回だけ自動実行する�
 - `Viewerを作成`ボタン
 - Viewer一覧
 - Clone/Sync失敗時の詳細と再試行
+- P4-01: Viewerごとの生成元・最後に取得したCommit、最終同期日時、一致/不一致/比較不能。同期中や失敗時も保存済みViewer一覧を表示する。
 
 ### 5.4 Repository削除
 
@@ -248,6 +250,8 @@ Phase 2のDesktop構成は次のとおり。
 ```
 
 Phase 3でAsk Codexを追加するときは、広い画面では右ペイン、狭い画面では文書/質問タブに切り替える。Viewer Headerにはタイトル、Repository、Branch、Commit SHA、文書種別、詳細度、対象読者、テーマ、表示密度、作成日時を表示する。
+
+P4-01ではViewer現在版と最後に取得したRepository Commitが異なる場合、または比較不能の場合にHeader下で警告する。同期中・取得失敗も併記する。取得済みCommitはGitHub上の現在値を保証しない。画面の再表示・フォーカス復帰、同期完了・生成完了時の再取得で警告を更新する。詳細は[Phase 4詳細設計3章](./phase-4-detailed-design.md#3-古いviewerの警告)を参照する。
 
 blockの1列・2列表示はviewportではなくViewer本文containerの幅で切り替える。Phase 3で右ペインを追加して本文containerが狭くなった場合も、rendererのHTMLを変更せず1列表示へ切り替える。
 

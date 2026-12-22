@@ -20,16 +20,8 @@ def _service(request: Request) -> RepositoryService:
 
 @router.get("", response_model=RepositoryListResponse)
 async def list_repositories(request: Request) -> RepositoryListResponse:
-    models = await _service(request).list()
-    return RepositoryListResponse(
-        items=[
-            RepositoryResponse.from_model(
-                item,
-                await request.app.state.generation_store.count_viewers(item.id),
-            )
-            for item in models
-        ]
-    )
+    rows = await _service(request).with_viewer_counts()
+    return RepositoryListResponse(items=[RepositoryResponse.from_model(*row) for row in rows])
 
 
 @router.post("", response_model=RepositoryResponse, status_code=status.HTTP_202_ACCEPTED)
@@ -46,10 +38,8 @@ async def create_repository(
 
 @router.get("/{repository_id}", response_model=RepositoryResponse)
 async def get_repository(request: Request, repository_id: UUID) -> RepositoryResponse:
-    return RepositoryResponse.from_model(
-        await _service(request).get(repository_id),
-        await request.app.state.generation_store.count_viewers(repository_id),
-    )
+    rows = await _service(request).with_viewer_counts(repository_id)
+    return RepositoryResponse.from_model(*rows[0])
 
 
 @router.post(
@@ -62,10 +52,11 @@ async def sync_repository(
     response: Response,
     repository_id: UUID,
 ) -> RepositoryResponse:
-    repository = await _service(request).start_sync(repository_id)
-    response.headers["Location"] = f"/api/repositories/{repository.id}"
+    await _service(request).start_sync(repository_id)
+    response.headers["Location"] = f"/api/repositories/{repository_id}"
     response.headers["Retry-After"] = "2"
-    return RepositoryResponse.from_model(repository)
+    rows = await _service(request).with_viewer_counts(repository_id)
+    return RepositoryResponse.from_model(*rows[0])
 
 
 @router.delete("/{repository_id}", status_code=status.HTTP_204_NO_CONTENT)

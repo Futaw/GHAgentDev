@@ -20,6 +20,7 @@ export type SourceReference = {
   end_line: number
   description: string
 }
+export type ViewerFreshness = 'current' | 'outdated' | 'unknown'
 export type ViewerSummary = {
   id: string
   repository_id: string
@@ -32,6 +33,10 @@ export type ViewerSummary = {
   density: string
   commit_sha: string
   content_revision: number
+  freshness: ViewerFreshness
+  latest_commit_sha: string | null
+  last_synced_at: string | null
+  repository_status: string
   created_at: string
   updated_at: string
 }
@@ -68,4 +73,10 @@ export type GenerationJob = {
   created_at: string
   updated_at: string
   events_url: string
+}
+
+export function freshnessLabel(state: ViewerFreshness) {
+  if (state === 'current') return '取得済みCommitと一致'
+  if (state === 'outdated') return '取得済みCommitと異なります'
+  return 'Commitを比較できません'
 }
