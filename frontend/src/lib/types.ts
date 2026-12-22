@@ -30,3 +30,10 @@ export type TurnAccepted = {
   status: string
   events_url: string
 }
+
+export type ChatSnapshot = ChatSession & {
+  messages: ChatMessage[]
+  turn: (TurnAccepted & { started_at: string; error_message: string | null }) | null
+  sequence: number
+  accepted_turn_id: string | null
+}

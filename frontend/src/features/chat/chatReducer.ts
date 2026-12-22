@@ -6,13 +6,14 @@ export type ChatState = {
   error: string | null
 }
 export type ChatAction =
-  | { type: 'loaded'; messages: ChatMessage[] }
+  | { type: 'loaded'; messages: ChatMessage[]; status?: ChatState['status']; error?: string | null }
   | { type: 'submitted'; user: ChatMessage; assistant: ChatMessage }
   | { type: 'accepted' }
   | { type: 'started' }
   | { type: 'delta'; delta: string }
   | { type: 'completed' }
   | { type: 'failed'; message: string }
+  | { type: 'notice'; message: string }
   | { type: 'cancelled' }
 
 export const initialChatState: ChatState = { messages: [], status: 'idle', error: null }
@@ -20,7 +21,7 @@ export const initialChatState: ChatState = { messages: [], status: 'idle', error
 export function chatReducer(state: ChatState, action: ChatAction): ChatState {
   switch (action.type) {
     case 'loaded':
-      return { ...state, messages: action.messages }
+      return { ...state, messages: action.messages, status: action.status ?? state.status, error: action.error ?? null }
     case 'submitted':
       return { messages: [...state.messages, action.user, action.assistant], status: 'submitting', error: null }
     case 'accepted':
@@ -35,6 +36,8 @@ export function chatReducer(state: ChatState, action: ChatAction): ChatState {
     }
     case 'completed':
       return { ...state, status: 'idle', error: null }
+    case 'notice':
+      return { ...state, error: action.message }
     case 'failed':
       return { ...state, status: 'failed', error: action.message }
     case 'cancelled':

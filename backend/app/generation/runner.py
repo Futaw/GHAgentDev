@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import re
+import time
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -131,13 +132,37 @@ class GenerationRunner:
         )
         self.semaphore = asyncio.Semaphore(settings.generation_max_concurrency)
         self.events: dict[UUID, EventBuffer] = {}
+        self.event_expiry: dict[UUID, float] = {}
         self.captures: dict[str, TurnCapture] = {}
         self.tasks: dict[UUID, asyncio.Task[None]] = {}
         self.inspections: dict[UUID, GenerationPreflight] = {}
         self.cleanup_failures: set[UUID] = set()
         codex.add_notification_handler(self._handle_notification)
 
+    def prune(self) -> None:
+        now = time.monotonic()
+        for identity, expiry in list(self.event_expiry.items()):
+            if now >= expiry:
+                self.events.pop(identity, None)
+                self.event_expiry.pop(identity, None)
+        while len(self.event_expiry) > 128:
+            identity = next(iter(self.event_expiry))
+            self.events.pop(identity, None)
+            self.event_expiry.pop(identity, None)
+
+    def register_task(self, identity: UUID, task: asyncio.Task[None]) -> None:
+        self.tasks[identity] = task
+        self.event_buffer(identity)
+
+        def finished(_task: asyncio.Task[None]) -> None:
+            self.tasks.pop(identity, None)
+            self.event_expiry[identity] = time.monotonic() + 600
+            self.prune()
+
+        task.add_done_callback(finished)
+
     def event_buffer(self, job_id: UUID) -> EventBuffer:
+        self.prune()
         return self.events.setdefault(
             job_id, EventBuffer(self.settings.generation_event_buffer_size)
         )

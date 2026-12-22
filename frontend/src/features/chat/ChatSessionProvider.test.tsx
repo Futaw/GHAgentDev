@@ -23,6 +23,9 @@ class ControllableEventSource {
   onerror: ((event: Event) => void) | null = null
   listeners = new Map<string, (event: Event) => void>()
   close = vi.fn()
+  sequence = 0
+  static CLOSED = 2
+  readyState = 1
 
   constructor(readonly url: string) {
     ControllableEventSource.instances.push(this)
@@ -33,7 +36,7 @@ class ControllableEventSource {
   }
 
   emit(type: string, data: object = {}) {
-    this.listeners.get(type)?.(new MessageEvent(type, { data: JSON.stringify(data) }))
+    this.listeners.get(type)?.(new MessageEvent(type, { data: JSON.stringify({ turn_id: turn.turn_id, sequence: ++this.sequence, ...data }) }))
   }
 }
 
@@ -56,6 +59,7 @@ function Harness() {
 }
 
 beforeEach(() => {
+  sessionStorage.clear()
   ControllableEventSource.instances = []
   vi.stubGlobal('EventSource', ControllableEventSource)
   Object.defineProperty(Element.prototype, 'scrollIntoView', {
@@ -165,6 +169,7 @@ describe('ChatSessionProvider', () => {
     vi.spyOn(globalThis, 'fetch')
       .mockResolvedValueOnce(response(session))
       .mockReturnValueOnce(turnResponse)
+      .mockResolvedValueOnce(response({ ...session, messages: [{ id: "u", role: "user", content: "進捗を確認する" }, { id: "a", role: "assistant", content: "回答", status: "completed" }], turn: { ...turn, status: "completed" }, sequence: 3, accepted_turn_id: null }))
 
     render(<ChatSessionProvider><ChatPage /></ChatSessionProvider>)
     const input = await screen.findByLabelText('Codexへの質問')
@@ -197,8 +202,98 @@ describe('ChatSessionProvider', () => {
     expect(screen.getByText('経過時間 00:31')).toBeInTheDocument()
     expect(screen.getByText('通常より時間がかかっています。処理は継続中です。')).toBeInTheDocument()
 
-    act(() => stream.emit('turn.completed'))
+    await act(async () => stream.emit('turn.completed'))
     expect(input).toBeEnabled()
     expect(screen.queryByLabelText('Codexの処理状況')).not.toBeInTheDocument()
   })
+})
+
+const snapshotMessages = [
+  { id: 'u', role: 'user', content: '質問', status: 'completed', created_at: session.created_at },
+  { id: 'a', role: 'assistant', content: '前半', status: 'streaming', created_at: session.created_at },
+]
+function snapshotValue(status = 'running', content = '前半', sequence = 4) {
+  return { ...session, messages: [snapshotMessages[0], { ...snapshotMessages[1], content }],
+    turn: { ...turn, status, started_at: session.created_at, error_message: null }, sequence, accepted_turn_id: null }
+}
+
+it('restores the same Chat on reload and recovers a gap without duplicating text', async () => {
+  sessionStorage.setItem('repospec.chat.session', session.id)
+  const fetchMock = vi.spyOn(globalThis, 'fetch')
+    .mockResolvedValueOnce(response(snapshotValue()))
+    .mockResolvedValueOnce(response(snapshotValue('running', '前半後半', 7)))
+    .mockResolvedValueOnce(response(snapshotValue('completed', '前半後半確定', 9)))
+  render(<ChatSessionProvider><ChatPage /></ChatSessionProvider>)
+  expect(await screen.findByText('前半')).toBeInTheDocument()
+  const stream = ControllableEventSource.instances[0]
+  expect(stream.url).toContain('after=4')
+  act(() => stream.emit('message.delta', { sequence: 4, delta: '重複' }))
+  expect(screen.queryByText(/重複/)).not.toBeInTheDocument()
+  act(() => stream.emit('message.delta', { sequence: 6, delta: '欠落' }))
+  expect(await screen.findByText('前半後半')).toBeInTheDocument()
+  expect(screen.queryByText(/欠落/)).not.toBeInTheDocument()
+  const reconnected = ControllableEventSource.instances[1]
+  expect(reconnected.url).toContain('after=7')
+  act(() => stream.emit('message.delta', { sequence: 5, delta: '古い接続' }))
+  expect(screen.queryByText(/古い接続/)).not.toBeInTheDocument()
+  act(() => reconnected.emit('turn.completed', { sequence: 8 }))
+  expect(await screen.findByText('前半後半確定')).toBeInTheDocument()
+  expect(screen.getByLabelText('Codexへの質問')).toBeEnabled()
+  expect(fetchMock.mock.calls.every(([, init]) => init?.method !== 'POST')).toBe(true)
+  expect(sessionStorage.length).toBe(1)
+  expect(sessionStorage.getItem('repospec.chat.session')).toBe(session.id)
+})
+
+it('recovers a lost POST response from the accepted idempotency key', async () => {
+  let acceptedKey = ''
+  const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async (path, init) => {
+    if (String(path).endsWith('/sessions')) return response(session)
+    if (init?.method === 'POST') {
+      acceptedKey = new Headers(init.headers).get('Idempotency-Key') ?? ''
+      throw new Error('response lost')
+    }
+    expect(new Headers(init?.headers).get('Idempotency-Key')).toBe(acceptedKey)
+    return response({ ...snapshotValue('running', '前半'), accepted_turn_id: turn.turn_id })
+  })
+  render(<ChatSessionProvider><ChatPage /></ChatSessionProvider>)
+  const input = await screen.findByLabelText('Codexへの質問')
+  await waitFor(() => expect(input).toBeEnabled())
+  fireEvent.change(input, { target: { value: '質問' } })
+  await userEvent.click(screen.getByRole('button', { name: '送信' }))
+  expect(await screen.findByText('前半')).toBeInTheDocument()
+  expect(screen.getAllByText('質問')).toHaveLength(1)
+  expect(fetchMock.mock.calls.filter(([path]) => String(path).endsWith('/messages'))).toHaveLength(1)
+  expect(sessionStorage.getItem('repospec.chat.pending')).toBeNull()
+})
+
+it('explains a missing session after Backend restart and waits for an explicit retry', async () => {
+  sessionStorage.setItem('repospec.chat.session', session.id)
+  const fetchMock = vi.spyOn(globalThis, 'fetch')
+    .mockResolvedValueOnce(response({ status: 404, detail: 'missing' }, 404))
+    .mockResolvedValueOnce(response({ ...session, id: 'new-session' }, 201))
+  render(<ChatSessionProvider><ChatPage /></ChatSessionProvider>)
+  expect(await screen.findByText(/以前のChatを復元できません/)).toBeInTheDocument()
+  expect(fetchMock).toHaveBeenCalledTimes(1)
+  expect(sessionStorage.getItem('repospec.chat.session')).toBeNull()
+  await userEvent.click(screen.getByRole('button', { name: '再試行' }))
+  await waitFor(() => expect(screen.getByLabelText('Codexへの質問')).toBeEnabled())
+  expect(sessionStorage.getItem('repospec.chat.session')).toBe('new-session')
+})
+
+it('retains only the pending request key when reloading before acceptance', async () => {
+  sessionStorage.setItem('repospec.chat.session', session.id)
+  sessionStorage.setItem('repospec.chat.pending', 'pending-key')
+  const fetchMock = vi.spyOn(globalThis, 'fetch')
+    .mockResolvedValueOnce(response({ ...session, messages: [], turn: null, sequence: 0, accepted_turn_id: null }))
+    .mockResolvedValueOnce(response(turn, 202))
+  render(<ChatSessionProvider><ChatPage /></ChatSessionProvider>)
+  expect(await screen.findByText(/前回の送信を確認できませんでした/)).toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: '同じ内容を再送信' })).not.toBeInTheDocument()
+  const input = screen.getByLabelText('Codexへの質問')
+  fireEvent.change(input, { target: { value: '再入力した質問' } })
+  await userEvent.click(screen.getByRole('button', { name: '送信' }))
+  await screen.findByText('質問を受け付けました')
+  expect(new Headers(fetchMock.mock.calls[1][1]?.headers).get('Idempotency-Key')).toBe('pending-key')
+  expect(sessionStorage.getItem('repospec.chat.pending')).toBeNull()
+  expect([...Array(sessionStorage.length)].map((_, i) => sessionStorage.getItem(sessionStorage.key(i)!))).toEqual([session.id])
 })

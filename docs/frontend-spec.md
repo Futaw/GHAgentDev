@@ -143,7 +143,7 @@ SSEが一時切断した場合は、回答中の表示を消さずに`進捗表�
 
 ChatのSession、Turn、Message、SSEは、認証済みLayoutの子Routeより外側にある`ChatSessionProvider`で管理する。回答中にRepositoriesへ移動してもProviderとSSEを維持し、Chatへ戻った際に同じSessionとTurnを表示する。
 
-SessionはProviderのメモリ上だけに保持する。ブラウザ再読み込み後のSession復帰、Web StorageへのSession ID保存、新しいSSE接続でのEvent再開はPhase 4で扱う。
+P4-02ではタブの`sessionStorage`にsession IDと応答未確認時の送信識別子を保存する。再読み込み後はREST snapshotでメッセージと実行状態を復元し、snapshotのsequenceからSSEを再開する。Backendの再起動や保存期限切れでSessionが失われた場合は明示し、利用者の再試行で新規Sessionを作る。本文と認証情報はStorageへ保存しない。
 
 ### 4.6 Session作成エラー
 
@@ -332,7 +332,7 @@ SSEで受信したデルタはキャッシュに直接混ぜず、ストリー�
 - mutationは二重送信を防止する
 - 自動再試行はGETと安全な接続復旧に限定する
 - POSTの再試行にはIdempotency Keyを使う
-- SSEはEvent IDを保持し、再接続で`Last-Event-ID`を送信する
+- SSEはEvent IDを保持し、再接続で`Last-Event-ID`を送信する。P4-02ではChat・Generation・Q&Aで重複排除、欠番・reset検知、REST状態復元を行う。Q&Aの未確定本文はresetで破棄する。
 - Generation Jobは`queued / running`の間、SSE接続中も5秒間隔のREST取得で永続状態を確認する
 
 ## 10. エラー表示
