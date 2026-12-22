@@ -11,6 +11,7 @@ const viewer: Viewer = {
   id: 'viewer-id', repository_id: 'repository-id', title: 'Viewer title', summary: 'Summary',
   document_type: 'functional_spec', detail_level: 'standard', target_audience: 'engineer',
   theme_slug: 'technical-light', density: 'comfortable', commit_sha: 'a'.repeat(40),
+  freshness: 'current', latest_commit_sha: 'a'.repeat(40), last_synced_at: null, repository_status: 'ready',
   content_revision: 1, created_at: '2026-10-25T00:00:00Z', updated_at: '2026-10-25T00:00:00Z',
   content_json: {
     title: 'Viewer title', summary: 'Summary', limitations: [],
@@ -140,4 +141,22 @@ it('aborts a previous source request and ignores its late response', async () =>
   expect(await screen.findByText('新しい選択')).toBeInTheDocument()
   await act(async () => resolvePrior(json({ path: '古い応答' })))
   expect(screen.getByRole('dialog')).toHaveAccessibleName('other.py')
+})
+
+it.each([
+  { freshness: 'outdated', latest_commit_sha: 'b'.repeat(40), label: '取得済みCommitと異なります' },
+  { freshness: 'unknown', latest_commit_sha: null, label: 'Commitを比較できません' },
+])('shows the $freshness comparison without replacing its document', async ({ freshness, latest_commit_sha, label }) => {
+  const fixture = { ...viewer, freshness, latest_commit_sha }
+  vi.spyOn(globalThis, 'fetch').mockImplementation(async path => {
+    if (String(path).endsWith('/conversations')) return json({ items: [] })
+    if (String(path).endsWith('/messages')) return json({ turns: [], viewer_revision: 1 })
+    return json(fixture)
+  })
+  renderPage()
+  expect(await screen.findByText(label)).toBeInTheDocument()
+  expect(screen.getByText(fixture.latest_commit_sha ?? '不明')).toBeInTheDocument()
+  expect(screen.getByText(fixture.commit_sha)).toBeInTheDocument()
+  expect(screen.getByRole('heading', { name: 'Overview' })).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: '再生成' })).toBeEnabled()
 })

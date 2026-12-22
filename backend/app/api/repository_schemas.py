@@ -4,7 +4,7 @@ from datetime import datetime
 from typing import Literal
 from uuid import UUID
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from backend.app.repositories.models import RepositoryModel
 
@@ -19,6 +19,11 @@ class RepositoryErrorResponse(BaseModel):
     retryable: bool = True
 
 
+class ViewerFreshnessCounts(BaseModel):
+    outdated: int = 0
+    unknown: int = 0
+
+
 class RepositoryResponse(BaseModel):
     id: UUID
     owner: str
@@ -31,11 +36,14 @@ class RepositoryResponse(BaseModel):
     last_synced_at: datetime | None
     last_error: RepositoryErrorResponse | None
     viewer_count: int = 0
+    viewer_freshness_counts: ViewerFreshnessCounts = Field(default_factory=ViewerFreshnessCounts)
     created_at: datetime
     updated_at: datetime
 
     @classmethod
-    def from_model(cls, model: RepositoryModel, viewer_count: int = 0) -> RepositoryResponse:
+    def from_model(
+        cls, model: RepositoryModel, viewer_count: int = 0, outdated: int = 0, unknown: int = 0
+    ) -> RepositoryResponse:
         error = None
         if model.last_error_code and model.last_error_message:
             error = RepositoryErrorResponse(
@@ -54,6 +62,7 @@ class RepositoryResponse(BaseModel):
             last_synced_at=model.last_synced_at,
             last_error=error,
             viewer_count=viewer_count,
+            viewer_freshness_counts=ViewerFreshnessCounts(outdated=outdated, unknown=unknown),
             created_at=model.created_at,
             updated_at=model.updated_at,
         )

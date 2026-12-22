@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { ApiError } from '../../lib/api'
 import { deleteRepository, getRepository, syncRepository } from './repositoryApi'
@@ -7,6 +7,7 @@ import { RepositoryDeleteDialog } from './RepositoryDeleteDialog'
 import { RepositoryStatusBadge } from './RepositoryStatusBadge'
 import { isRepositoryProcessing } from './repositoryTypes'
 import { listViewers } from '../viewers/viewerApi'
+import { freshnessLabel } from '../viewers/viewerTypes'
 
 const displayDate = (value: string | null) => value
   ? new Intl.DateTimeFormat('ja-JP', { dateStyle: 'long', timeStyle: 'medium' }).format(new Date(value))
@@ -21,6 +22,8 @@ export function RepositoryDetailPage() {
     queryKey: ['repositories', repositoryId],
     queryFn: () => getRepository(repositoryId),
     retry: false,
+    refetchOnMount: 'always',
+    refetchOnWindowFocus: 'always',
     refetchInterval: (query) => query.state.data && isRepositoryProcessing(query.state.data) ? 2_000 : false,
   })
   const sync = useMutation({
@@ -36,9 +39,20 @@ export function RepositoryDetailPage() {
   const viewers = useQuery({
     queryKey: ['repositories', repositoryId, 'viewers'],
     queryFn: () => listViewers(repositoryId),
-    enabled: repository.data?.status === 'ready' && repository.data.viewer_count > 0,
+    enabled: (repository.data?.viewer_count ?? 0) > 0,
+    refetchOnMount: 'always',
+    refetchOnWindowFocus: 'always',
     retry: false,
   })
+  const repositoryStatus = repository.data?.status
+  const repositoryCommit = repository.data?.latest_commit_sha
+  const lastSyncedAt = repository.data?.last_synced_at
+  useEffect(() => {
+    if (!repositoryStatus) return
+    void queryClient.invalidateQueries({ queryKey: ['repositories'], exact: true })
+    void queryClient.invalidateQueries({ queryKey: ['repositories', repositoryId, 'viewers'] })
+    void queryClient.invalidateQueries({ queryKey: ['viewers'] })
+  }, [repositoryStatus, repositoryCommit, lastSyncedAt, repositoryId, queryClient])
   const remove = useMutation({
     mutationFn: () => deleteRepository(repositoryId),
     onSuccess: () => {
@@ -71,7 +85,25 @@ export function RepositoryDetailPage() {
         <button className="primary" onClick={() => sync.mutate()} disabled={processing || sync.isPending}>{item.status === 'failed' ? '再試行' : '最新コードを取得'}</button>
       </section>
       {sync.isError && !(sync.error instanceof ApiError && sync.error.problem.code === 'REPOSITORY_BUSY') && <div className="error-card" role="alert"><p>同期を開始できませんでした。もう一度お試しください。</p></div>}
-      <section className="detail-grid"><div className="panel"><h2>Repository情報</h2><dl className="detail-list"><div><dt>Default Branch</dt><dd>{item.default_branch ?? '確認中'}</dd></div><div><dt>Commit SHA</dt><dd className="mono break-all">{item.latest_commit_sha ?? '確認中'}</dd></div><div><dt>最終同期日時</dt><dd>{displayDate(item.last_synced_at)}</dd></div><div><dt>登録日時</dt><dd>{displayDate(item.created_at)}</dd></div></dl></div><div className="panel"><div className="panel-heading"><h2>Viewers</h2>{item.status === 'ready' ? <Link className="secondary button" to={`/repositories/${item.id}/viewers/new`}>Viewerを作成</Link> : <button className="secondary" disabled>Viewerを作成</button>}</div>{viewers.data?.items.length ? <ul className="viewer-list">{viewers.data.items.map((viewer) => <li key={viewer.id}><Link to={`/viewers/${viewer.id}`}><strong>{viewer.title}</strong><span>{viewer.summary}</span><small>{viewer.document_type} · {viewer.commit_sha.slice(0, 7)}</small></Link></li>)}</ul> : <div className="viewer-placeholder"><p>Viewerはまだありません</p><small>Repositoryのソースを調査してViewerを生成できます。</small></div>}</div></section>
+      <section className="detail-grid">
+        <div className="panel"><h2>Repository情報</h2><dl className="detail-list"><div><dt>Default Branch</dt><dd>{item.default_branch ?? '確認中'}</dd></div><div><dt>最後に取得したCommit</dt><dd className="mono break-all">{item.latest_commit_sha ?? '確認中'}</dd></div><div><dt>最終同期日時</dt><dd>{displayDate(item.last_synced_at)}</dd></div><div><dt>登録日時</dt><dd>{displayDate(item.created_at)}</dd></div></dl></div>
+        <div className="panel">
+          <div className="panel-heading"><h2>Viewers</h2>{item.status === 'ready' ? <Link className="secondary button" to={`/repositories/${item.id}/viewers/new`}>Viewerを作成</Link> : <button className="secondary" disabled>Viewerを作成</button>}</div>
+          {item.viewer_count === 0 ? <div className="viewer-placeholder"><p>Viewerはまだありません</p><small>Repositoryのソースを調査してViewerを生成できます。</small></div>
+            : viewers.isError ? <div role="alert"><p>Viewer一覧を取得できませんでした。</p><button onClick={() => void viewers.refetch()}>再試行</button></div>
+            : viewers.isPending ? <p>Viewer一覧を読み込んでいます…</p>
+            : <ul className="viewer-list">{viewers.data.items.map((viewer) => <li key={viewer.id}>
+              <Link to={`/viewers/${viewer.id}`}>
+                <strong>{viewer.title}</strong><span>{viewer.summary}</span>
+                <small>{viewer.document_type}</small>
+                <small className="mono break-all">生成元: {viewer.commit_sha}</small>
+                <small className="mono break-all">取得済み: {viewer.latest_commit_sha ?? '不明'}</small>
+                <small>最終同期: {displayDate(viewer.last_synced_at)}</small>
+                <strong className={viewer.freshness === 'current' ? 'freshness-current' : 'freshness-warning'}>{freshnessLabel(viewer.freshness)}</strong>
+              </Link>
+            </li>)}</ul>}
+        </div>
+      </section>
       <section className="danger-zone">
         <div><h2>Repositoryを削除</h2><p>RepoSpec Viewerの登録情報とローカルWorkspaceを削除します。GitHub上のRepositoryは変更しません。</p>{deleteDisabledReason && <small>{deleteDisabledReason}</small>}</div>
         <button className="danger-outline" disabled={deleteDisabled} onClick={() => {

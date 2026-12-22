@@ -35,10 +35,12 @@ async def options() -> dict[str, object]:
     response_model=ViewerListResponse,
 )
 async def list_viewers(request: Request, repository_id: UUID) -> ViewerListResponse:
+    rows = await _service(request).list_viewers_with_repository(repository_id)
     return ViewerListResponse(
         items=[
-            ViewerSummaryResponse.from_model(item)
-            for item in await _service(request).list_viewers(repository_id)
+            ViewerSummaryResponse.from_model(viewer, repository, freshness)
+            for viewer, repository, freshness in rows
+            if viewer is not None
         ]
     )
 
@@ -64,10 +66,9 @@ async def create_viewer(
 @router.get("/viewers/{viewer_id}", response_model=ViewerResponse)
 async def get_viewer(request: Request, viewer_id: UUID) -> ViewerResponse:
     service = _service(request)
-    viewer = await service.get_viewer(viewer_id)
-    repository = await service.repositories.get(viewer.repository_id)
+    viewer, repository, freshness = await service.get_viewer_with_repository(viewer_id)
     return ViewerResponse(
-        **ViewerSummaryResponse.from_model(viewer).model_dump(),
+        **ViewerSummaryResponse.from_model(viewer, repository, freshness).model_dump(),
         content_json=viewer.content_json,
         sanitized_html=viewer.sanitized_html,
         renderer_version=viewer.renderer_version,
@@ -103,10 +104,9 @@ async def regenerate_viewer(
 async def update_viewer_appearance(
     request: Request, viewer_id: UUID, payload: AppearanceRequest
 ) -> ViewerSummaryResponse:
-    viewer = await _service(request).update_appearance(
-        viewer_id, payload.theme_slug, payload.density
-    )
-    return ViewerSummaryResponse.from_model(viewer)
+    await _service(request).update_appearance(viewer_id, payload.theme_slug, payload.density)
+    row = await _service(request).get_viewer_with_repository(viewer_id)
+    return ViewerSummaryResponse.from_model(*row)
 
 
 @router.delete("/viewers/{viewer_id}", status_code=status.HTTP_204_NO_CONTENT)

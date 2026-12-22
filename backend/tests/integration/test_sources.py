@@ -292,6 +292,32 @@ def generation_document():
     )
 
 
+async def assert_freshness(app, viewer, expected, latest):
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="http://fixture"
+    ) as client:
+        repository_url = f"/api/repositories/{viewer.repository_id}"
+        for response in [await client.get("/api/repositories"), await client.get(repository_url)]:
+            assert response.status_code == 200
+            body = response.json()
+            if "items" in body:
+                body = next(
+                    item for item in body["items"] if item["id"] == str(viewer.repository_id)
+                )
+            assert body["viewer_count"] == 1
+            assert body["viewer_freshness_counts"] == {
+                "outdated": int(expected == "outdated"),
+                "unknown": int(expected == "unknown"),
+            }
+            assert body["latest_commit_sha"] == latest
+        listed = await client.get(f"{repository_url}/viewers")
+        detail = await client.get(f"/api/viewers/{viewer.id}")
+        assert listed.status_code == detail.status_code == 200
+        for body in [listed.json()["items"][0], detail.json()]:
+            assert body["freshness"] == expected
+            assert body["latest_commit_sha"] == latest
+
+
 @pytest.mark.parametrize("history", [False, True])
 async def test_actual_generation_keeps_only_referenced_old_ref_and_gc(sources, history):
     from backend.tests.integration.test_generation_api import StructuredCodex
@@ -299,14 +325,60 @@ async def test_actual_generation_keeps_only_referenced_old_ref_and_gc(sources, h
     svc, viewer, repo, path, commit_a, commit_b, refs, _, _, _ = sources
     turn = await saved_answer(sources) if history else None
     svc.settings.generation_enabled = True
-    app = create_app(svc.settings, StructuredCodex(generation_document()))
+    codex = StructuredCodex(generation_document())
+    app = create_app(svc.settings, codex)
     async with app.router.lifespan_context(app):
         generation = app.state.generation_service
+        # The fixture already has B fetched, but its current Viewer still points to A.
+        await assert_freshness(app, viewer, "outdated", commit_b)
+        async with svc.store.sessions() as session:
+            await session.execute(
+                update(RepositoryModel)
+                .where(RepositoryModel.id == repo.id)
+                .values(status="syncing", latest_commit_sha=commit_a)
+            )
+            await session.commit()
+        await assert_freshness(app, viewer, "current", commit_a)
+        await app.state.repository_service.store.mark_failed(repo.id, "SYNC_FAILED", "fixture")
+        await assert_freshness(app, viewer, "current", commit_a)
+        async with svc.store.sessions() as session:
+            await session.execute(
+                update(RepositoryModel)
+                .where(RepositoryModel.id == repo.id)
+                .values(status="syncing", latest_commit_sha=None)
+            )
+            await session.commit()
+        await assert_freshness(app, viewer, "unknown", None)
+        await app.state.repository_service.store.mark_ready(repo.id, "main", commit_b)
+        await assert_freshness(app, viewer, "outdated", commit_b)
+        if history:
+            codex.fault = "turn_failed"
+            failed = await generation.regenerate(viewer.id, "failed-version")
+            await generation.runner.tasks[failed.id]
+            assert (await generation.get_job(failed.id)).status == "failed"
+            await assert_freshness(app, viewer, "outdated", commit_b)
+            codex.fault = "cancel_wait"
+            cancelled = await generation.regenerate(viewer.id, "cancelled-version")
+            for _ in range(100):
+                if (await generation.get_job(cancelled.id)).codex_turn_id:
+                    break
+                await asyncio.sleep(0.02)
+            assert (await generation.get_job(cancelled.id)).codex_turn_id
+            task = generation.runner.tasks[cancelled.id]
+            await generation.cancel(cancelled.id)
+            await asyncio.gather(task, return_exceptions=True)
+            assert (await generation.get_job(cancelled.id)).status == "cancelled"
+            await assert_freshness(app, viewer, "outdated", commit_b)
+            preserved = await generation.get_viewer(viewer.id)
+            assert (preserved.commit_sha, preserved.content_revision) == (commit_a, 1)
+            assert await refs.resolve(str(path), viewer_revision_ref(viewer.id, 1)) == commit_a
+            codex.fault = "none"
         job = await generation.regenerate(viewer.id, "new-version")
         await generation.runner.tasks[job.id]
         completed = await generation.get_job(job.id)
         assert completed.status == "completed"
         assert (await generation.get_viewer(viewer.id)).content_revision == 2
+        await assert_freshness(app, viewer, "current", commit_b)
         assert await refs.resolve(str(path), viewer_revision_ref(viewer.id, 2)) == commit_b
         assert await refs.resolve(str(path), viewer_revision_ref(viewer.id, 1)) == (
             commit_a if history else None

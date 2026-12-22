@@ -1,6 +1,6 @@
 # Phase 4 詳細設計：品質と運用
 
-- 状態: レビュー提案（未実装）
+- 状態: 設計承認済み、P4-01実装済み（P4-02以降は未実装）
 - 調査対象: main `48f383e`、2026-12-22
 - 正本: [概要](./README.md)、[Frontend](./frontend-spec.md)、[Backend](./backend-spec.md)、[Phase 0復帰](./phase-0-chat-recovery-detailed-design.md)、[Phase 1](./phase-1-detailed-design.md)、[Phase 2](./phase-2-detailed-design.md)、[Phase 3](./phase-3-detailed-design.md)
 - 本書はPhase 4の実装時の具体化案である。既存仕様との相違は該当実装PRで関連文書も更新する。既存のViewer本文、版別履歴、保持refと固定Commitを変更・破棄しない。
@@ -38,7 +38,7 @@ Backendが同一Repositoryの保存済み`latest_commit_sha`と対象Viewerの�
 
 ### 3.2 APIと競合
 
-`GET /api/repositories`に`viewer_freshness_counts: {outdated, unknown}`、`GET /api/repositories/{id}/viewers`の各要素および`GET /api/viewers/{id}`に`freshness: current|outdated|unknown`を追加する案。既存フィールドを削除しない。集計はDBのjoin/条件付き集計で行いN+1を避ける。比較に使うRepository SHAとViewer SHAは同一応答の整合した読み取りから導出し、リストの集計も同様にする。通知は読み取り時の導出値であり専用列・Migrationは不要。複数リクエスト間の同時更新は次回再取得で解消する。
+`GET /api/repositories`とRepository詳細・同期受付に`viewer_freshness_counts: {outdated, unknown}`、`GET /api/repositories/{id}/viewers`の各要素および`GET /api/viewers/{id}`と表示設定変更応答に`freshness: current|outdated|unknown`を追加する。Viewerの応答には`latest_commit_sha`、`last_synced_at`、`repository_status`も含め、比較対象と表示状態を同一読み取りで取得する。未取得・無効SHAは`unknown`。既存フィールドを削除しない。集計はDBのjoin/条件付き集計で行いN+1を避ける。比較に使うRepository SHAとViewer SHAは同一応答の整合した読み取りから導出し、リストの集計も同様にする。通知は読み取り時の導出値であり専用列・Migrationは不要。複数リクエスト間の同時更新は次回再取得で解消する。
 
 ## 4. SSEと状態復元
 
@@ -107,7 +107,7 @@ API追加は後方互換フィールドを基本とし、cursor不正は422、Ch
 
 | 順 | PR | 内容・受入条件 |
 | --- | --- | --- |
-| P4-01 | 古いViewer警告 | 3画面、3状態、同期/再生成の再取得、A/Bと旧版保護のテスト |
+| P4-01 | 古いViewer警告 | 3画面、3状態、同期/再生成の再取得、A/Bと旧版保護のテスト（実装済み。PRレビュー・マージ待ち） |
 | P4-02 | SSE/Chat復帰 | 共通reset/順序・REST復元、Chat snapshot/idempotency、3経路と再起動の競合試験 |
 | P4-03 | 監査 | allowlist構造化ログ、非同期相関、保持運用、秘密sentinel試験。必要な場合のみ互換Migration |
 | P4-04 | 規模と後始末 | 時間・容量監視、Sync整合、取消/停止証明、測定と運用上の限界。固定ref保護 |

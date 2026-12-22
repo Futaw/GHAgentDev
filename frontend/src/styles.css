@@ -317,3 +317,11 @@ dd { margin: 0; line-height: 1.5; }
   .viewer-tab-doc .viewer-questions, .viewer-tab-qa .viewer-doc-layout, .qa-collapse { display: none; }
   .viewer-qa-collapsed .viewer-qa-content { display: block; }
 }
+
+.freshness-warning { color: #8b4e12; }
+.freshness-current { color: #32654b; }
+.viewer-freshness { margin: 16px clamp(20px, 5vw, 70px); padding: 16px; border: 1px solid #c28b45; border-radius: 10px; background: #fff7e8; }
+.viewer-freshness dl { display: grid; gap: 8px; margin: 12px 0; }
+.viewer-freshness dd { margin: 0; }
+.viewer-freshness p { margin: 8px 0 0; }
+.viewer-freshness a { color: inherit; text-decoration: underline; }

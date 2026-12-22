@@ -12,6 +12,8 @@ export function RepositoryListPage() {
   const repositories = useQuery({
     queryKey: ['repositories'],
     queryFn: listRepositories,
+    refetchOnMount: 'always',
+    refetchOnWindowFocus: 'always',
     refetchInterval: (query) => query.state.data?.items.some(isRepositoryProcessing) ? 2_000 : false,
   })
 
@@ -33,7 +35,9 @@ export function RepositoryListPage() {
           {repositories.data.items.map((repository) => (
             <article className="repository-card" key={repository.id}>
               <div className="repository-card-heading"><div><h2>{repository.full_name}</h2><a href={repository.github_url} target="_blank" rel="noreferrer">{repository.github_url}</a></div><RepositoryStatusBadge status={repository.status} /></div>
-              <dl className="metadata-grid"><div><dt>Default Branch</dt><dd>{repository.default_branch ?? '確認中'}</dd></div><div><dt>Commit</dt><dd title={repository.latest_commit_sha ?? undefined} className="mono">{repository.latest_commit_sha?.slice(0, 7) ?? '—'}</dd></div><div><dt>最終同期</dt><dd>{dateTime(repository.last_synced_at)}</dd></div><div><dt>Viewers</dt><dd>{repository.viewer_count}</dd></div></dl>
+              <dl className="metadata-grid"><div><dt>Default Branch</dt><dd>{repository.default_branch ?? '確認中'}</dd></div><div><dt>最後に取得したCommit</dt><dd title={repository.latest_commit_sha ?? undefined} className="mono">{repository.latest_commit_sha?.slice(0, 7) ?? '—'}</dd></div><div><dt>最終同期</dt><dd>{dateTime(repository.last_synced_at)}</dd></div><div><dt>Viewers</dt><dd>{repository.viewer_count}</dd></div></dl>
+              {!!repository.viewer_freshness_counts.outdated && <p className="freshness-warning">取得済みCommitと異なるViewer: {repository.viewer_freshness_counts.outdated}件</p>}
+              {!!repository.viewer_freshness_counts.unknown && <p className="freshness-warning">Commitを比較できないViewer: {repository.viewer_freshness_counts.unknown}件</p>}
               {repository.last_error && <p className="inline-error">{repository.last_error.message}</p>}
               <Link className="text-link" to={`/repositories/${repository.id}`}>Dashboardを開く →</Link>
             </article>

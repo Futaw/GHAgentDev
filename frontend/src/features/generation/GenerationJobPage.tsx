@@ -33,6 +33,13 @@ export function GenerationJobPage() {
   const eventsUrl = job.data?.events_url
 
   useEffect(() => {
+    if (jobStatus === 'completed') {
+      void queryClient.invalidateQueries({ queryKey: ['repositories'] })
+      void queryClient.invalidateQueries({ queryKey: ['viewers'] })
+    }
+  }, [jobStatus, queryClient])
+
+  useEffect(() => {
     if (!jobStatus || !eventsUrl || !['queued', 'running'].includes(jobStatus)) return
     const source = new EventSource(eventsUrl)
     source.onopen = () => setConnection('connected')
@@ -45,7 +52,10 @@ export function GenerationJobPage() {
     })
     source.addEventListener('job.completed', (event) => {
       const data = JSON.parse((event as MessageEvent).data) as { viewer_id: string }
-      source.close(); refresh(); navigate(`/viewers/${data.viewer_id}`)
+      source.close(); refresh();
+      void queryClient.invalidateQueries({ queryKey: ['repositories'] })
+      void queryClient.invalidateQueries({ queryKey: ['viewers', data.viewer_id] })
+      navigate(`/viewers/${data.viewer_id}`)
     })
     source.addEventListener('job.failed', () => { source.close(); refresh() })
     source.addEventListener('job.cancelled', () => { source.close(); refresh() })

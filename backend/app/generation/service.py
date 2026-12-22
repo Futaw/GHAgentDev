@@ -16,9 +16,10 @@ from backend.app.generation.models import (
 )
 from backend.app.generation.runner import GenerationRunner
 from backend.app.generation.store import GenerationReservationError, GenerationStore
-from backend.app.repositories.models import RepositoryStatus
+from backend.app.repositories.models import RepositoryModel, RepositoryStatus
 from backend.app.repositories.service import (
     RepositoryBusyError,
+    RepositoryNotFoundError,
     RepositoryOperationRunner,
     RepositoryService,
 )
@@ -86,9 +87,21 @@ class GenerationService:
         self.settings = settings
         self.runner.operations = operation_runner
 
-    async def list_viewers(self, repository_id: UUID) -> list[ViewerModel]:
-        await self.repositories.get(repository_id)
-        return await self.store.list_viewers(repository_id)
+    async def list_viewers_with_repository(
+        self, repository_id: UUID
+    ) -> list[tuple[ViewerModel | None, RepositoryModel, str]]:
+        rows = await self.store.list_viewers_with_repository(repository_id)
+        if not rows:
+            raise RepositoryNotFoundError("Repositoryが見つかりません。")
+        return rows
+
+    async def get_viewer_with_repository(
+        self, viewer_id: UUID
+    ) -> tuple[ViewerModel, RepositoryModel, str]:
+        row = await self.store.get_viewer_with_repository(viewer_id)
+        if row is None:
+            raise ViewerNotFoundError("Viewerが見つかりません。")
+        return row
 
     async def get_viewer(self, viewer_id: UUID) -> ViewerModel:
         viewer = await self.store.get_viewer(viewer_id)

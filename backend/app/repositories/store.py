@@ -4,13 +4,14 @@ from collections.abc import Collection
 from datetime import UTC, datetime
 from uuid import UUID
 
-from sqlalchemy import delete, select, update
+from sqlalchemy import delete, func, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from backend.app.generation.models import GenerationJobModel, ViewerModel
 from backend.app.repositories.models import RepositoryModel, RepositoryStatus
 from backend.app.repositories.reservations import has_active_operation
+from backend.app.viewers.freshness import freshness_expression
 
 
 class DuplicateRepositoryError(RuntimeError):
@@ -44,6 +45,39 @@ class RepositoryStore:
                 select(RepositoryModel).order_by(RepositoryModel.updated_at.desc())
             )
             return list(result)
+
+    async def with_viewer_counts(
+        self, repository_id: UUID | None = None
+    ) -> list[tuple[RepositoryModel, int, int, int]]:
+        freshness = freshness_expression()
+        counts = (
+            select(
+                ViewerModel.repository_id,
+                func.count(ViewerModel.id).label("total"),
+                func.count().filter(freshness == "outdated").label("outdated"),
+                func.count().filter(freshness == "unknown").label("unknown"),
+            )
+            .join(RepositoryModel, RepositoryModel.id == ViewerModel.repository_id)
+            .group_by(ViewerModel.repository_id)
+        )
+        if repository_id is not None:
+            counts = counts.where(ViewerModel.repository_id == repository_id)
+        counts = counts.subquery()
+        statement = (
+            select(
+                RepositoryModel,
+                func.coalesce(counts.c.total, 0),
+                func.coalesce(counts.c.outdated, 0),
+                func.coalesce(counts.c.unknown, 0),
+            )
+            .outerjoin(counts, counts.c.repository_id == RepositoryModel.id)
+            .order_by(RepositoryModel.updated_at.desc())
+        )
+        if repository_id is not None:
+            statement = statement.where(RepositoryModel.id == repository_id)
+        async with self.sessions() as session:
+            result = await session.execute(statement)
+            return [(model, total, outdated, unknown) for model, total, outdated, unknown in result]
 
     async def get(self, repository_id: UUID) -> RepositoryModel | None:
         async with self.sessions() as session:

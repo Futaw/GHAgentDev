@@ -7,6 +7,8 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from backend.app.generation.models import GenerationJobModel, ViewerModel
+from backend.app.repositories.models import RepositoryModel
+from backend.app.viewers.freshness import Freshness
 
 
 class ViewerCreateRequest(BaseModel):
@@ -58,12 +60,38 @@ class ViewerSummaryResponse(BaseModel):
     density: str
     commit_sha: str
     content_revision: int
+    freshness: Freshness
+    latest_commit_sha: str | None
+    last_synced_at: datetime | None
+    repository_status: str
     created_at: datetime
     updated_at: datetime
 
     @classmethod
-    def from_model(cls, model: ViewerModel) -> ViewerSummaryResponse:
-        return cls.model_validate(model, from_attributes=True)
+    def from_model(
+        cls, model: ViewerModel, repository: RepositoryModel, freshness: str
+    ) -> ViewerSummaryResponse:
+        return cls.model_validate(
+            {
+                "id": model.id,
+                "repository_id": model.repository_id,
+                "title": model.title,
+                "summary": model.summary,
+                "document_type": model.document_type,
+                "detail_level": model.detail_level,
+                "target_audience": model.target_audience,
+                "theme_slug": model.theme_slug,
+                "density": model.density,
+                "commit_sha": model.commit_sha,
+                "content_revision": model.content_revision,
+                "created_at": model.created_at,
+                "updated_at": model.updated_at,
+                "freshness": freshness,
+                "latest_commit_sha": repository.latest_commit_sha,
+                "last_synced_at": repository.last_synced_at,
+                "repository_status": repository.status,
+            }
+        )
 
 
 class ViewerResponse(ViewerSummaryResponse):

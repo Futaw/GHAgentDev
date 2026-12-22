@@ -259,6 +259,8 @@ Phase 1はRepository詳細のREST pollingでClone/Sync状態を取得する。`s
 
 Clone/Syncは引数配列でプロセス起動し、shell文字列を組み立てない。タイムアウト、取得容量、ファイル数の上限は設定可能にする。
 
+P4-01では`GET /api/repositories`とRepository詳細に`viewer_freshness_counts: {outdated, unknown}`を追加する。保存済みViewerの現在版と直近成功取得SHAを同じSQLで比較・集計する。未取得または完全な40桁のSHAでない場合は比較不能。同期受付の応答にも現在の件数を含む。
+
 ## 7. Viewer生成
 
 ### 7.1 API
@@ -277,6 +279,8 @@ GET    /api/generation-jobs/{job_id}/events
 POST   /api/generation-jobs/{job_id}/cancel
 POST   /api/generation-jobs/{job_id}/retry
 ```
+
+P4-01ではViewer一覧・詳細・表示設定変更応答に`freshness`（`current | outdated | unknown`）、`latest_commit_sha`、`last_synced_at`、`repository_status`を追加する。RepositoryとViewerを同じSQLで読み取り比較する。DBに警告状態を保存せず、Migrationは不要。
 
 ThemeとDensityを同時に扱う。詳細なrequestとresponseは[Phase 2 詳細設計書](./phase-2-detailed-design.md)を参照する。
 

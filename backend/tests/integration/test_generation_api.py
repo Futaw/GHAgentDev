@@ -674,6 +674,7 @@ async def test_generation_api_saves_only_validated_viewer(
             assert updated.json()["theme_slug"] == "editorial"
             assert updated.json()["content_revision"] == 1
 
+            assert updated.json()["freshness"] == "current"
             codex.fault = "cancel_wait"
             cancelled_regeneration = await client.post(
                 f"/api/viewers/{viewer_id}/regenerate",
