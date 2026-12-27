@@ -148,7 +148,7 @@ async def test_failed_validation_cleanup_is_propagated_without_restart(monkeypat
     await client.stop()
 
 
-async def test_large_rpc_response_notification_and_stderr_keep_reader_alive(caplog):
+async def test_large_rpc_response_notification_and_stderr_keep_reader_alive(caplog, capsys):
     import logging
 
     caplog.set_level(logging.DEBUG, logger="backend.app.codex.client")
@@ -169,7 +169,7 @@ async def test_large_rpc_response_notification_and_stderr_keep_reader_alive(capl
         assert (await client.request("account/read"))["account"]["type"] == "chatgpt"
         assert not client._reader_task.done()
         assert not client._stderr_task.done()
-        assert "never-log-sensitive" not in caplog.text
+        assert "never-log-sensitive" not in caplog.text + capsys.readouterr().out
     finally:
         await client.stop()
 
@@ -183,7 +183,7 @@ async def test_large_rpc_response_notification_and_stderr_keep_reader_alive(capl
     ],
 )
 async def test_transport_failure_fails_pending_requests_and_reinitializes(
-    method, classification, monkeypatch, caplog
+    method, classification, monkeypatch, capsys
 ):
     from backend.app.codex.process import group_exists
 
@@ -215,8 +215,13 @@ async def test_transport_failure_fails_pending_requests_and_reinitializes(
         assert first_reader.exception() is None
         assert not client._pending
         assert (await client.request("account/read"))["account"]["type"] == "chatgpt"
-        assert f"classification={classification}" in caplog.text
-        assert "never-log-sensitive" not in caplog.text
+        import json
+
+        output = capsys.readouterr().out
+        assert any(
+            json.loads(line).get("classification") == classification for line in output.splitlines()
+        )
+        assert "never-log-sensitive" not in output
     finally:
         await client.stop()
 

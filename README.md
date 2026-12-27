@@ -56,8 +56,10 @@ alembic upgrade head
 
 ```bash
 source .venv/bin/activate
-uvicorn backend.app.main:app --workers 1
+uvicorn backend.app.main:app --workers 1 --no-access-log
 ```
+
+Backendは監査記録を標準出力にJSONで出します。障害時は応答の `X-Trace-ID` から該当の処理を確認できます。[監査ログの確認と保管](docs/audit-log-operations.md)を参照してください。
 
 `WORKSPACE_ROOT`がRepository内の`.data/workspaces`である場合、`--reload`は付けないでください。CloneしたファイルをUvicornがソースコードの変更として検知し、実行中のCloneを中断するためです。
 

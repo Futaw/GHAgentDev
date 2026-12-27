@@ -8,6 +8,7 @@ from datetime import UTC, datetime
 from typing import Any, Literal
 from uuid import uuid4
 
+from backend.app import audit
 from backend.app.codex import CodexAppServer
 from backend.app.events import EventBuffer
 from backend.app.settings import Settings
@@ -51,6 +52,7 @@ class ChatTurn:
     limit_exceeded: bool = False
     error_message: str | None = None
     runner: asyncio.Task[None] | None = None
+    operation: audit.Operation | None = None
 
 
 class ChatConflictError(RuntimeError):
@@ -149,6 +151,7 @@ class ChatService:
                 previous, turn_id = session.idempotency[key]
                 if previous != digest:
                     raise ChatConflictError("同じ送信識別子で異なる質問は送信できません。")
+                audit.emit("chat.replay", "replayed", turn_id=turn_id, operation_id=turn_id)
                 return self._turns[turn_id]
             if session.active_turn_id:
                 raise ChatConflictError("A turn is already running for this session")
@@ -175,6 +178,10 @@ class ChatService:
                 status="queued",
                 events=EventBuffer(self._config.sse_event_buffer_size),
             )
+            turn.operation = audit.Operation(
+                "chat.turn", {"turn_id": turn.id, "operation_id": turn.id}
+            )
+            turn.operation.record("accepted")
             self._turns[turn.id] = turn
             session.active_turn_id = session.latest_turn_id = turn.id
             if key is not None:
@@ -324,6 +331,13 @@ class ChatService:
         session = self.get_session(turn.session_id)
         session.active_turn_id = None
         session.messages[-1].status = status
+        if turn.operation:
+            turn.operation.finish(
+                status,
+                error_code=("CHAT_LIMIT" if turn.limit_exceeded else "CODEX_TURN_FAILED")
+                if status == "failed"
+                else None,
+            )
         event_type = f"turn.{status}"
         payload = {"turn_id": turn.id, "status": status}
         if turn.error_message:
@@ -344,6 +358,9 @@ class ChatService:
         for task in tasks:
             task.cancel()
         await asyncio.gather(*tasks, return_exceptions=True)
+        for turn in self._turns.values():
+            if turn.operation and not turn.operation.finished:
+                turn.operation.finish("interrupted", error_code="OPERATION_INTERRUPTED")
 
     async def _request_session_thread(self) -> str:
         await self._codex.ensure_connected()

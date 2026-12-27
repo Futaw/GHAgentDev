@@ -2,25 +2,21 @@ from __future__ import annotations
 
 import asyncio
 import json
-import logging
 import time
 from collections.abc import Awaitable, Callable
-from contextvars import ContextVar
 from pathlib import Path
 from typing import Any
 
+from backend.app import audit
 from backend.app.codex.contract import cli_output, verify_contract
 from backend.app.codex.jsonl import MAX_FRAME_BYTES, READ_CHUNK_BYTES, JsonlFrameError, read_jsonl
 from backend.app.codex.policy import startup_arguments
 from backend.app.codex.process import ProcessCleanupError, close_process
 from backend.app.settings import Settings
 
-logger = logging.getLogger(__name__)
 PROCESS_CWD = Path(__file__).resolve().parents[3]
 
 NotificationHandler = Callable[[str, dict[str, Any]], Awaitable[None]]
-
-rpc_trace_id: ContextVar[str] = ContextVar("rpc_trace_id", default="startup")
 
 
 class CodexConnectionError(RuntimeError):
@@ -92,8 +88,8 @@ class CodexAppServer:
         try:
             await self._connect()
         except Exception as exc:
-            self._last_error = type(exc).__name__
-            logger.warning("Codex App Server initial connection failed: %s", self._last_error)
+            self._last_error = "connection_failed"
+            audit.emit("codex.connection", "failed", error_code="CODEX_UNAVAILABLE")
             if getattr(exc, "cleanup", {}).get("status") == "failed":
                 # Retrying would hide an unconfirmed process left by startup validation.
                 raise
@@ -148,14 +144,6 @@ class CodexAppServer:
         outcome = "failed"
         try:
             await self._send({"method": method, "id": request_id, "params": params or {}})
-            logger.info(
-                "Codex request sent method=%s request_id=%s generation=%s pending=%s trace_id=%s",
-                method,
-                request_id,
-                self.generation,
-                len(self._pending),
-                rpc_trace_id.get(),
-            )
             response = await asyncio.wait_for(
                 future,
                 timeout=self._config.codex_request_timeout_seconds,
@@ -166,15 +154,16 @@ class CodexAppServer:
             raise CodexTimeoutError(method) from exc
         finally:
             self._pending.pop(request_id, None)
-            logger.info(
-                "Codex request finished method=%s request_id=%s generation=%s "
-                "outcome=%s elapsed=%.3f trace_id=%s",
-                method,
-                request_id,
-                self.generation,
-                outcome,
-                time.monotonic() - started,
-                rpc_trace_id.get(),
+            audit.emit(
+                "codex.rpc",
+                "completed" if outcome == "success" else "failed",
+                rpc_method=method,
+                duration_ms=int((time.monotonic() - started) * 1000),
+                error_code=None
+                if outcome == "success"
+                else "CODEX_TIMEOUT"
+                if outcome == "timeout"
+                else "CODEX_TURN_FAILED",
             )
         if error := response.get("error"):
             raise CodexRpcError(error.get("code"), error.get("message", "Codex request failed"))
@@ -242,7 +231,7 @@ class CodexAppServer:
             self._connected = True
             self._last_error = None
             await self._dispatch("app_server/connected", {})
-            logger.info("Codex App Server initialized")
+            audit.emit("codex.connection", "completed")
 
     async def _supervise(self) -> None:
         while not self._stopping:
@@ -258,9 +247,9 @@ class CodexAppServer:
                 break
             try:
                 await self._connect()
-            except Exception as exc:
-                self._last_error = type(exc).__name__
-                logger.warning("Codex App Server restart failed: %s", self._last_error)
+            except Exception:
+                self._last_error = "connection_failed"
+                audit.emit("codex.connection", "failed", error_code="CODEX_UNAVAILABLE")
 
     async def _read_stdout(self) -> None:
         process = self._process
@@ -282,26 +271,20 @@ class CodexAppServer:
             try:
                 message = json.loads(line)
             except json.JSONDecodeError:
-                logger.warning("Malformed Codex JSON generation=%s", self.generation)
+                audit.emit("codex.transport", "failed")
                 continue
             if not isinstance(message, dict):
-                logger.warning("Ignoring non-object Codex JSON generation=%s", self.generation)
+                audit.emit("codex.transport", "failed")
                 continue
             if "id" in message and "method" not in message:
                 if type(message["id"]) is not int:
-                    logger.warning(
-                        "Ignoring invalid Codex response id generation=%s", self.generation
-                    )
+                    audit.emit("codex.transport", "failed")
                     continue
                 future = self._pending.get(message["id"])
                 if future and not future.done():
                     future.set_result(message)
                 else:
-                    logger.warning(
-                        "Ignoring late or unknown response request_id=%s generation=%s",
-                        message["id"],
-                        self.generation,
-                    )
+                    audit.emit("codex.transport", "failed")
             elif "id" in message and "method" in message:
                 await self._handle_server_request(message)
             elif method := message.get("method"):
@@ -315,10 +298,8 @@ class CodexAppServer:
         if not process or not process.stderr:
             return
         try:
-            while chunk := await process.stderr.read(READ_CHUNK_BYTES):
-                logger.debug(
-                    "Codex stderr received bytes=%s generation=%s", len(chunk), self.generation
-                )
+            while await process.stderr.read(READ_CHUNK_BYTES):
+                pass  # Drain stderr without retaining or formatting its content.
         except asyncio.CancelledError:
             raise
         except Exception:
@@ -327,11 +308,8 @@ class CodexAppServer:
     async def _transport_failed(self, process: asyncio.subprocess.Process, reason: str) -> None:
         if process is not self._process or self._stopping:
             return
-        logger.warning(
-            "Codex transport failed generation=%s classification=%s trace_id=%s",
-            self.generation,
-            reason,
-            rpc_trace_id.get(),
+        audit.emit(
+            "codex.transport", "failed", classification=reason, error_code="CODEX_UNAVAILABLE"
         )
         await self._handle_disconnect("Codex transport failed")
 
@@ -339,7 +317,7 @@ class CodexAppServer:
             try:
                 await self._close_transport(process)
             except Exception:
-                logger.error("Codex transport cleanup unconfirmed generation=%s", self.generation)
+                audit.emit("codex.transport", "unconfirmed", error_code="CLEANUP_UNCONFIRMED")
 
         if self._retire_task is None or self._retire_task.done():
             self._retire_task = asyncio.create_task(retire(), name="codex-retire")
@@ -401,19 +379,7 @@ class CodexAppServer:
                     "error": {"code": -32601, "message": "Client method is not supported"},
                 }
             )
-        category = (
-            method
-            if method
-            in {
-                "item/commandExecution/requestApproval",
-                "item/fileChange/requestApproval",
-                "item/permissions/requestApproval",
-                "execCommandApproval",
-                "applyPatchApproval",
-            }
-            else "unsupported"
-        )
-        logger.warning("Rejected Codex server request category=%s", category)
+        audit.emit("codex.rejected", "blocked", error_code="CODEX_SANDBOX_UNSUPPORTED")
         context = message.get("params")
         details = dict(context) if isinstance(context, dict) else {}
         details["method"] = method
@@ -429,18 +395,12 @@ class CodexAppServer:
             await process.stdin.drain()
 
     async def _handle_disconnect(self, reason: str) -> None:
-        logger.info(
-            "Codex disconnected generation=%s pending=%s exit_code=%s last_received=%s",
-            self.generation,
-            len(self._pending),
-            self._process.returncode if self._process else None,
-            self.last_received_at,
-        )
+        audit.emit("codex.connection", "disconnected", error_code="CODEX_UNAVAILABLE")
         was_connected = self._connected
         self._connected = False
         self.security_epoch += 1
         self.contract = None
-        self._last_error = reason
+        self._last_error = "disconnected"
         for future in tuple(self._pending.values()):
             if not future.done():
                 future.set_exception(CodexConnectionError(reason))
@@ -485,20 +445,11 @@ class CodexAppServer:
         task.add_done_callback(self._notification_tasks.discard)
 
     async def _dispatch(self, method: str, params: dict[str, Any]) -> None:
-        started = time.monotonic()
-        logger.debug("Codex notification started method=%s generation=%s", method, self.generation)
         results = await asyncio.gather(
             *(handler(method, params) for handler in tuple(self._handlers)),
             return_exceptions=True,
         )
-        logger.debug(
-            "Codex notification completed method=%s generation=%s elapsed=%.3f",
-            method,
-            self.generation,
-            time.monotonic() - started,
-        )
+
         for result in results:
             if isinstance(result, Exception):
-                logger.error(
-                    "Codex notification handler failed classification=%s", type(result).__name__
-                )
+                audit.emit("codex.notification", "failed", error_code="TASK_FAILED")

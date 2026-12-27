@@ -79,7 +79,7 @@ Codex gatewayは以下を実装する。
 - App Serverからのserver-initiated requestへの応答
 - request timeout
 - 不正JSON、未知response ID、予期しないEOFのハンドリング
-- stderrの機密情報マスキング後ログ
+- stderrは読み捨て、読み取り障害だけを固定分類で監査する
 
 App Serverのwire schemaをRoute層やDB modelへ漏らさない。`CodexThread`, `CodexTurn`, `CodexEvent`, `CodexAuthState`などのアプリ内型へ変換する。
 
@@ -626,19 +626,9 @@ Phase 0はFastAPI同一プロセスのasync taskでもよいが、Generation Job
 
 ## 15. 可観測性
 
-ログに以下を含める。
+P4-03で標準出力をUTCの1行JSONに統一した。必須項目は `timestamp`、`event`、`outcome`、`duration_ms`、`trace_id`。対象に応じてアプリ内のRepository・Viewer・Job・Conversation・TurnのUUID、`operation_id`、HTTP状態、固定分類のエラーコード・処理段階を記録する。認証先やCodexが発行する識別子は外部入力であり、用途をアプリ内IDで満たせるため記録対象から外す。
 
-- `trace_id`
-- `repository_id`
-- `viewer_id`
-- `job_id`
-- `conversation_id`
-- `codex_thread_id`
-- `codex_turn_id`
-- event name
-- status
-- duration
-- サニタイズ済みerror code
+HTTPの応答ヘッダーとProblem Detailsに同じ要求IDを返す。生成・Q&Aの非同期エラーにある既存の `trace_id` はJob/Turn IDで、監査上の `operation_id` に対応する。通知や中止を別の要求で受けても元の受付IDで終端を記録する。起動時の中断回復は保存済みのIDを照合する。追加列とMigrationは不要。保存・検索・欠落時の対応は[監査ログ運用](./audit-log-operations.md)を参照する。
 
 メトリクス候補:
 

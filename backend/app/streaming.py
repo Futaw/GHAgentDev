@@ -7,6 +7,7 @@ from collections.abc import AsyncIterator, Awaitable, Callable
 from fastapi import HTTPException, Request
 from fastapi.responses import StreamingResponse
 
+from backend.app import audit
 from backend.app.events import EventBuffer, encode_sse
 
 
@@ -27,6 +28,14 @@ class StreamLimiter:
 
 
 def reset_event(identity_field: str, identity: object, reason: str) -> str:
+    audit.emit(
+        "stream.reset",
+        "reset",
+        classification=reason,
+        operation_id=identity,
+        job_id=identity if identity_field == "job_id" else None,
+        turn_id=identity if identity_field == "turn_id" else None,
+    )
     data = json.dumps({identity_field: str(identity), "reason": reason}, separators=(",", ":"))
     return f"event: stream.reset\ndata: {data}\n\n"
 

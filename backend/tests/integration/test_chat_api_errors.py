@@ -1,4 +1,4 @@
-import logging
+import json
 from pathlib import Path
 
 import httpx
@@ -50,7 +50,7 @@ class FailingCodex:
 )
 async def test_session_creation_returns_safe_problem_details_and_does_not_leak_session(
     tmp_path: Path,
-    caplog: pytest.LogCaptureFixture,
+    capsys: pytest.CaptureFixture[str],
     error: Exception,
     status: int,
     code: str,
@@ -70,7 +70,6 @@ async def test_session_creation_returns_safe_problem_details_and_does_not_leak_s
         test_chat_workspace=test_workspace,
     )
     app = create_app(config, FailingCodex(error))  # type: ignore[arg-type]
-    caplog.set_level(logging.WARNING, logger="backend.app.main")
 
     async with app.router.lifespan_context(app):
         transport = httpx.ASGITransport(app=app)
@@ -87,8 +86,14 @@ async def test_session_creation_returns_safe_problem_details_and_does_not_leak_s
     assert body["trace_id"] == "trace-test"
     assert str(tmp_path) not in body["detail"]
     assert app.state.chat_service._sessions == {}
-    record = next(item for item in caplog.records if getattr(item, "problem_code", None) == code)
-    assert record.operation == "chat.session.create"
-    assert record.trace_id == "trace-test"
-    assert record.classification == classification
-    assert str(tmp_path) not in record.getMessage()
+    output = capsys.readouterr().out
+    records = [json.loads(line) for line in output.splitlines()]
+    operation = next(item for item in records if item["event"] == "chat.session.create")
+    assert operation["trace_id"] == response.headers["X-Trace-ID"] == "trace-test"
+    assert operation["error_code"] == code
+    assert operation["outcome"] == "failed"
+    assert any(
+        row.get("classification") == classification and row["trace_id"] == "trace-test"
+        for row in records
+    )
+    assert str(tmp_path) not in output

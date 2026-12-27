@@ -6,6 +6,7 @@ from uuid import UUID
 
 from sqlalchemy.exc import IntegrityError
 
+from backend.app import audit
 from backend.app.conversations.errors import QaError
 from backend.app.conversations.models import ViewerTurnModel
 from backend.app.conversations.store import ConversationStore, canonical_hash
@@ -93,6 +94,14 @@ class ConversationService:
             raise QaError("REPOSITORY_BUSY") from None
         if replay:
             return turn, True
+        op = audit.begin(
+            "qa.turn",
+            turn.id,
+            turn_id=turn.id,
+            conversation_id=turn.conversation_id,
+            repository_id=turn.repository_id,
+            viewer_id=viewer_id,
+        )
         try:
             task = self.operations.schedule(
                 turn.repository_id,
@@ -100,6 +109,7 @@ class ConversationService:
                 gate=self.execution.semaphore,
                 should_run=lambda: self.store.is_queued(turn.id),
             )
+            op.watch(task)
             if hasattr(self.execution, "register"):
                 self.execution.register(turn.id, task)
         except Exception:

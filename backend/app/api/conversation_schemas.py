@@ -6,7 +6,9 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
+from backend.app.audit import safe_code
 from backend.app.conversations.models import ConversationModel, MessageModel, ViewerTurnModel
+from backend.app.public_errors import stored_detail
 
 
 class QuestionRequest(BaseModel):
@@ -105,8 +107,8 @@ class ViewerTurnResponse(BaseModel):
             None
             if turn.error_code is None
             else TurnError(
-                code=turn.error_code,
-                detail=turn.error_message,
+                code=safe_code(turn.error_code),
+                detail=stored_detail(turn.error_message, "qa"),
                 retryable=turn.error_retryable,
                 trace_id=turn.id,
             )

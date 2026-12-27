@@ -9,13 +9,12 @@ from uuid import UUID, uuid4
 
 from sqlalchemy.exc import SQLAlchemyError
 
+from backend.app import audit
 from backend.app.repositories.git import GitClient, GitOperationError
 from backend.app.repositories.models import RepositoryModel, RepositoryStatus
 from backend.app.repositories.store import DuplicateRepositoryError, RepositoryStore
 from backend.app.repositories.url import GitHubRepositoryUrl, normalize_github_url
 from backend.app.repositories.workspace import UnsafeWorkspaceError, WorkspaceResolver
-
-LOGGER = logging.getLogger(__name__)
 
 
 class RepositoryNotFoundError(RuntimeError):
@@ -120,11 +119,12 @@ class RepositoryOperationRunner:
     def _task_done(self, repository_id: UUID, task: asyncio.Task[None]) -> None:
         if self._tasks.get(repository_id) is task:
             self._tasks.pop(repository_id, None)
-        if not task.cancelled() and (error := task.exception()):
-            LOGGER.error(
-                "Repository operation failed: %s",
-                type(error).__name__,
-                extra={"repository_id": str(repository_id)},
+        if not task.cancelled() and task.exception():
+            audit.emit(
+                "repository.operation",
+                "unconfirmed",
+                repository_id=repository_id,
+                error_code="TASK_FAILED",
             )
 
     async def shutdown(self) -> None:
@@ -149,6 +149,16 @@ class RepositoryService:
         self.git = git
         self.workspace = workspace
         self.runner = runner
+
+    @staticmethod
+    def _track(repository_id: UUID, task: asyncio.Task, clone: bool) -> None:
+        op = audit.begin(
+            "repository.clone" if clone else "repository.sync_work",
+            repository_id,
+            repository_id=repository_id,
+            operation_id=uuid4(),
+        )
+        op.watch(task)
 
     async def create(self, raw_url: str) -> RepositoryModel:
         parsed = normalize_github_url(raw_url)
@@ -176,7 +186,10 @@ class RepositoryService:
         except SQLAlchemyError as exc:
             raise DatabaseUnavailableError from exc
         try:
-            self.runner.schedule(repository_id, lambda: self._clone(repository_id, parsed, True))
+            task = self.runner.schedule(
+                repository_id, lambda: self._clone(repository_id, parsed, True)
+            )
+            self._track(repository_id, task, True)
         except Exception as exc:
             await self.store.mark_failed(
                 repository_id,
@@ -234,11 +247,12 @@ class RepositoryService:
         parsed = GitHubRepositoryUrl(model.owner, model.name, model.canonical_github_url)
         try:
             if has_workspace:
-                self.runner.schedule(repository_id, lambda: self._sync(repository_id, model))
+                task = self.runner.schedule(repository_id, lambda: self._sync(repository_id, model))
             else:
-                self.runner.schedule(
+                task = self.runner.schedule(
                     repository_id, lambda: self._clone(repository_id, parsed, False)
                 )
+            self._track(repository_id, task, not has_workspace)
         except Exception as exc:
             await self.store.mark_failed(
                 repository_id,
@@ -320,10 +334,16 @@ class RepositoryService:
         trace_id: str,
         level: int = logging.INFO,
     ) -> None:
-        LOGGER.log(
-            level,
-            event,
-            extra={"repository_id": str(repository_id), "trace_id": trace_id},
+        audit.emit(
+            "repository.workspace_delete" if "workspace" in event else "repository.record_delete",
+            "failed"
+            if level == logging.ERROR
+            else "started"
+            if event.endswith("_started")
+            else "completed",
+            repository_id=repository_id,
+            trace_id=trace_id,
+            error_code="DELETE_FAILED" if level == logging.ERROR else None,
         )
 
     async def _clone(
@@ -358,7 +378,7 @@ class RepositoryService:
         except GitOperationError as exc:
             code = "REPOSITORY_TOO_LARGE" if exc.code == "REPOSITORY_TOO_LARGE" else "CLONE_FAILED"
             message = (
-                str(exc)
+                "Repositoryの容量または件数が上限を超えています。"
                 if code == "REPOSITORY_TOO_LARGE"
                 else (
                     "Public Repositoryへアクセスできませんでした。URLと公開状態を確認してください。"
@@ -366,8 +386,11 @@ class RepositoryService:
             )
             await self.store.mark_failed(repository_id, code, message)
         except Exception:
-            LOGGER.exception(
-                "Unexpected clone failure", extra={"repository_id": str(repository_id)}
+            audit.emit(
+                "repository.operation",
+                "failed",
+                repository_id=repository_id,
+                error_code="CLONE_FAILED",
             )
             await self.store.mark_failed(
                 repository_id, "CLONE_FAILED", "Repositoryを取得できませんでした。"
@@ -387,11 +410,18 @@ class RepositoryService:
         except GitOperationError as exc:
             code = "REPOSITORY_TOO_LARGE" if exc.code == "REPOSITORY_TOO_LARGE" else "SYNC_FAILED"
             message = (
-                str(exc) if code == "REPOSITORY_TOO_LARGE" else "最新コードを取得できませんでした。"
+                "Repositoryの容量または件数が上限を超えています。"
+                if code == "REPOSITORY_TOO_LARGE"
+                else "最新コードを取得できませんでした。"
             )
             await self.store.mark_failed(repository_id, code, message)
         except Exception:
-            LOGGER.exception("Unexpected sync failure", extra={"repository_id": str(repository_id)})
+            audit.emit(
+                "repository.operation",
+                "failed",
+                repository_id=repository_id,
+                error_code="SYNC_FAILED",
+            )
             await self.store.mark_failed(
                 repository_id, "SYNC_FAILED", "最新コードを取得できませんでした。"
             )

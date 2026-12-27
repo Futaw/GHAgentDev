@@ -71,7 +71,13 @@ async def history(
 @router.get("/viewer-turns/{turn_id}", response_model=ViewerTurnResponse)
 async def get_turn(request: Request, turn_id: UUID):
     svc = service(request)
-    return await turn_response(svc, await svc.store.turn(turn_id))
+    turn = await svc.store.turn(turn_id)
+    request.state.audit_ids = {
+        "operation_id": turn.id,
+        "conversation_id": turn.conversation_id,
+        "repository_id": turn.repository_id,
+    }
+    return await turn_response(svc, turn)
 
 
 @router.post("/viewers/{viewer_id}/messages", response_model=ViewerTurnResponse, status_code=202)
@@ -86,8 +92,15 @@ async def send(
     turn, replay = await svc.send(
         viewer_id, payload.expected_viewer_revision, payload.content, idempotency_key
     )
+    request.state.audit_replay = replay
     response.status_code = 200 if replay else 202
     response.headers["Location"] = f"/api/viewer-turns/{turn.id}"
+    request.state.audit_ids = {
+        "turn_id": turn.id,
+        "conversation_id": turn.conversation_id,
+        "repository_id": turn.repository_id,
+        "operation_id": turn.id,
+    }
     return await turn_response(svc, turn)
 
 
@@ -101,6 +114,12 @@ async def cancel(
     svc = service(request)
     turn = await svc.cancel(turn_id)
     response.status_code = 202 if turn.status in {"queued", "running"} else 200
+    request.state.audit_ids = {
+        "turn_id": turn.id,
+        "conversation_id": turn.conversation_id,
+        "repository_id": turn.repository_id,
+        "operation_id": turn.id,
+    }
     return await turn_response(svc, turn)
 
 
@@ -114,8 +133,15 @@ async def retry(
 ):
     svc = service(request)
     turn, replay = await svc.retry(turn_id, idempotency_key)
+    request.state.audit_replay = replay
     response.status_code = 200 if replay else 202
     response.headers["Location"] = f"/api/viewer-turns/{turn.id}"
+    request.state.audit_ids = {
+        "turn_id": turn.id,
+        "conversation_id": turn.conversation_id,
+        "repository_id": turn.repository_id,
+        "operation_id": turn.id,
+    }
     return await turn_response(svc, turn)
 
 

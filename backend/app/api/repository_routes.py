@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from uuid import UUID, uuid4
+from uuid import UUID
 
 from fastapi import APIRouter, Request, Response, status
 
@@ -33,6 +33,7 @@ async def create_repository(
     repository = await _service(request).create(payload.github_url)
     response.headers["Location"] = f"/api/repositories/{repository.id}"
     response.headers["Retry-After"] = "2"
+    request.state.audit_ids = {"repository_id": repository.id}
     return RepositoryResponse.from_model(repository)
 
 
@@ -61,7 +62,6 @@ async def sync_repository(
 
 @router.delete("/{repository_id}", status_code=status.HTTP_204_NO_CONTENT)
 async def delete_repository(request: Request, repository_id: UUID) -> Response:
-    trace_id = request.headers.get("X-Trace-ID", str(uuid4()))
-    request.state.trace_id = trace_id
+    trace_id = request.state.trace_id
     await _service(request).delete(repository_id, trace_id)
     return Response(status_code=status.HTTP_204_NO_CONTENT)

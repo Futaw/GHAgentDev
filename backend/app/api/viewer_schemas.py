@@ -6,7 +6,9 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from backend.app.audit import safe_code
 from backend.app.generation.models import GenerationJobModel, ViewerModel
+from backend.app.public_errors import stored_detail
 from backend.app.repositories.models import RepositoryModel
 from backend.app.viewers.freshness import Freshness
 
@@ -126,8 +128,8 @@ class GenerationJobResponse(BaseModel):
         error = None
         if model.error_code:
             error = {
-                "code": model.error_code,
-                "message": model.error_message,
+                "code": safe_code(model.error_code),
+                "message": stored_detail(model.error_message, "generation"),
                 "retryable": bool(model.error_retryable),
                 "trace_id": str(model.id),
             }

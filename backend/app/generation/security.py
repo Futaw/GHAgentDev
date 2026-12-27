@@ -1,15 +1,13 @@
 from __future__ import annotations
 
-import logging
 import re
 from copy import deepcopy
 from pathlib import Path
 from typing import Any
 from uuid import UUID
 
+from backend.app import audit
 from backend.app.codex.policy import DISABLED_FEATURES, SAFE_PATH
-
-LOGGER = logging.getLogger(__name__)
 
 
 class GenerationSecurityError(RuntimeError):
@@ -195,7 +193,12 @@ def assert_security_requirements(
     )
     diagnostics = shell_environment_diagnostics(config_read)
     if not all(field["matches"] for field in diagnostics["fields"].values()):
-        LOGGER.warning("Generation shell environment mismatch diagnostics=%s", diagnostics)
+        audit.emit(
+            "safety.check",
+            "failed",
+            classification="shell_environment_merge",
+            error_code="CODEX_SANDBOX_UNSUPPORTED",
+        )
         raise GenerationSecurityError("shell_environment_merge", diagnostics)
     require(isinstance(effective.get("mcp_servers"), dict), "mcp_inventory_missing")
     require(effective.get("apps") is None or isinstance(effective["apps"], dict), "apps_invalid")
@@ -405,13 +408,7 @@ class GenerationPreflight:
         requirements = await self.codex.request("configRequirements/read", {})
         self.assert_current()
         self.effective = assert_security_requirements(config, requirements, self.profile)
-        LOGGER.info(
-            "Generation config inspected generation=%s profile=%s layers=%s mcp_count=%s",
-            self.epoch[0],
-            self.profile,
-            [(layer["name"]["type"], layer["version"]) for layer in config["layers"]],
-            len(self.effective["mcp_servers"]),
-        )
+
         return config, requirements
 
     async def inspect(self) -> None:
