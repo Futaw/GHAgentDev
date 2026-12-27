@@ -1,6 +1,6 @@
 # Phase 4 詳細設計：品質と運用
 
-- 状態: 設計承認済み、P4-01実装済み（P4-02以降は未実装）
+- 状態: 設計承認済み、P4-01マージ済み、P4-02実装済み（P4-03以降は未実装）
 - 調査対象: main `48f383e`、2026-12-22
 - 正本: [概要](./README.md)、[Frontend](./frontend-spec.md)、[Backend](./backend-spec.md)、[Phase 0復帰](./phase-0-chat-recovery-detailed-design.md)、[Phase 1](./phase-1-detailed-design.md)、[Phase 2](./phase-2-detailed-design.md)、[Phase 3](./phase-3-detailed-design.md)
 - 本書はPhase 4の実装時の具体化案である。既存仕様との相違は該当実装PRで関連文書も更新する。既存のViewer本文、版別履歴、保持refと固定Commitを変更・破棄しない。
@@ -54,13 +54,13 @@ SSEは表示更新の補助であり、切断だけで処理を中止しない�
 
 ### 4.2 接続契約
 
-各実行単位ごとに独立した単調sequenceと`id`、`occurred_at`を付ける。`Last-Event-ID`と初回`after`は非負整数として検証し、両方指定時は有効なheaderを優先、どちらも検証する。保持範囲外、buffer消失、cursorが未来、終端をRESTで確認すべき場合は`stream.reset`（理由の固定列挙、本文なし、idなし）を送り接続を終了する。遅い読者の送信途中にも範囲を再検査する。heartbeatは20秒を基本にし、heartbeat自体はcursorを進めない。接続数とbufferは有限にし、遅い接続を切ってもJobは継続する。
+各実行単位ごとに独立した単調sequenceと`id`、`occurred_at`を付ける。`Last-Event-ID`と初回`after`はJavaScript安全整数範囲の非負ASCII整数として検証し、両方指定時は有効なheaderを優先、どちらも検証する。保持範囲外、buffer消失、cursorが未来、終端をRESTで確認すべき場合は`stream.reset`（理由の固定列挙、本文なし、idなし）を送り接続を終了する。遅い読者の送信途中にも範囲を再検査する。heartbeatは20秒を基本にし、heartbeat自体はcursorを進めない。3系統の同時接続は合計64を上限とし、上限到達時は`capacity` resetでRESTに切り替える。Generation/Q&Aの終端bufferは最長600秒・各128件まで保持する。接続数とbufferは有限にし、遅い接続を切ってもJobは継続する。
 
-Frontendは同一実行単位のsequenceを保持し、重複を無視、欠番・不正値・resetでstreamを閉じRESTを取得する。古い非同期応答は実行IDとリクエスト世代で破棄し、RESTの状態を古いイベントで巻き戻さない。終端取得後は接続を閉じる。REST失敗時は復旧中と明示し、指数backoffと上限付きで再取得、明示再試行も可能とする。Q&Aの未確定本文はresetで破棄し、確定回答と混ぜない。生成はイベントを状態更新の合図として使い、DBから取得する。再接続不能でも終端まで適度なpollingを継続する。
+Frontendは同一実行単位のsequenceを保持し、重複を無視、欠番・不正値・resetでstreamを閉じRESTを取得する。古い非同期応答は実行IDとリクエスト世代で破棄し、RESTの状態を古いイベントで巻き戻さない。終端取得後は接続を閉じる。SSEの一時切断から2秒以内に再接続できない場合、または75秒間heartbeat/イベントを受け取れない場合はREST復元へ切り替える。ChatのREST取得は10秒deadline、最大5回の指数backoffと明示再試行を用意する。Generation/Q&Aは2回のGET再試行と5秒polling、明示再取得を維持する。Q&Aの未確定本文はresetで破棄し、確定回答と混ぜない。生成はイベントを状態更新の合図として使い、DBから取得する。再接続不能でも終端まで適度なpollingを継続する。
 
 ### 4.3 Chatの再読み込み
 
-タブ単位の`sessionStorage`にはランダムなsession IDのみ保存し、本文・cursor・認証情報は保存しない。既存Sessionを参照するGET snapshotを拡張し、会話表示に必要なメッセージ、active turn、状態、累積回答、snapshotに対応する最新sequenceを返す（必要なら新規GETを追加し、既存API互換を維持）。snapshotの本文とcursorは同一lock下で取得し、取得後は`after=cursor`から購読する。取得と購読の間にbufferが溢れた場合はresetから再取得する。snapshotへの反映とイベント採番の順序を同一の同期境界で固定する。受信済みのeventをsnapshotへ重ねない。
+タブ単位の`sessionStorage`にはランダムなsession IDと応答未確認の送信識別子のみ保存し、本文・cursor・認証情報は保存しない。認証失効・未認証時は保存IDを除去する。既存`GET /api/chat/sessions/{session_id}`を拡張し、`messages`、最新の`turn`（終端状態を含む）、`sequence`、`accepted_turn_id`を返す。`Idempotency-Key` headerの照合で送信済みTurnを確認する。従来フィールドは維持する。snapshotの本文とcursorは同一lock下で取得し、取得後は`after=cursor`から購読する。取得と購読の間にbufferが溢れた場合はresetから再取得する。snapshotへの反映とイベント採番の順序を同一の同期境界で固定する。受信済みのeventをsnapshotへ重ねない。
 
 サーバー側には既定で最大20 session、1 session当たり100メッセージ・本文合計1 MiB（UTF-8）、最終操作から24時間のTTLを設け、active中は勝手に削除しない。上限到達時は送信を拒否し、新規sessionへの移行を案内する。これらは実装時に設定可能な範囲を検証し、応答途中で上限に達した場合も部分回答を完了扱いにしない。超過時は明示的な制限エラーとし無制限に蓄積しない。リロード直前に送信応答を失った場合の二重送信を防ぐため、Chat受付にタブ単位の一時idempotency keyとrequest hashを導入し、同一key・同一要求は同じTurnを返し、異なる要求は409とする。keyは本文を含まずactive要求中だけsessionStorageに保持する。応答喪失後の再読込ではsnapshotを先に取得し、未受付なら利用者が同じ内容を明示的に再入力して再試行する。内容が違う場合は409とし、新規送信を選べるようにする。GETが404/期限切れなら保存IDを除去し、再開不能を説明する。Backend再起動後の会話復元を保証するにはDBへの会話保存が別途必要であり、今回の要件には含めない。
 
@@ -68,7 +68,7 @@ Frontendは同一実行単位のsequenceを保持し、重複を無視、欠番�
 
 短時間切断はbounded buffer、欠落は正本のREST復元で足りる。現行要件は全delta履歴やBackend再起動を越えたChat保持を求めないため`StreamEvent`永続化は導入しない。永続化には本文漏洩、保存期間、原子的採番とDB負荷の追加コストがある。再起動を越えた全イベントの再生や監査証拠としてのイベント履歴が必要になれば別設計で採用を判断する。
 
-単一workerを明示し、起動設定と運用手順で複数workerを禁止する。可能な範囲で多重起動を検知してfail closedとし、実装PRで検知範囲と回避不能な制約を明記する。プロセス内buffer、Task、semaphore、Codex所有権だけでは複数workerの安全は保証できない。複数worker化には共有イベント・分散排他・所有権/lease・起動回復とfencingを別途設計し、単なるworker数変更を認めない。
+単一workerを明示し、起動設定と運用手順で複数workerを禁止する。POSIXの管理Workspace直下の`.backend.lock`に排他的ファイルlockを保持し、同じWorkspaceを使用するBackendの同時起動を拒否する。プロセス終了時はlockを解放する。別のWorkspaceで同じDBを使用する構成や旧コード・非協調プロセスの検知は対象外であり、1 workerと専用Workspace/DBの運用が必要である。プロセス内buffer、Task、semaphore、Codex所有権だけでは複数workerの安全は保証できない。複数worker化には共有イベント・分散排他・所有権/lease・起動回復とfencingを別途設計し、単なるworker数変更を認めない。
 
 ## 5. 監査ログと機密情報
 
@@ -107,8 +107,8 @@ API追加は後方互換フィールドを基本とし、cursor不正は422、Ch
 
 | 順 | PR | 内容・受入条件 |
 | --- | --- | --- |
-| P4-01 | 古いViewer警告 | 3画面、3状態、同期/再生成の再取得、A/Bと旧版保護のテスト（実装済み。PRレビュー・マージ待ち） |
-| P4-02 | SSE/Chat復帰 | 共通reset/順序・REST復元、Chat snapshot/idempotency、3経路と再起動の競合試験 |
+| P4-01 | 古いViewer警告 | 3画面、3状態、同期/再生成の再取得、A/Bと旧版保護のテスト（PR #52マージ済み） |
+| P4-02 | SSE/Chat復帰 | 共通reset/順序・REST復元、Chat snapshot/idempotency、3経路と再起動の競合試験（実装済み。PRレビュー・マージ待ち） |
 | P4-03 | 監査 | allowlist構造化ログ、非同期相関、保持運用、秘密sentinel試験。必要な場合のみ互換Migration |
 | P4-04 | 規模と後始末 | 時間・容量監視、Sync整合、取消/停止証明、測定と運用上の限界。固定ref保護 |
 | P4-05 | E2E・最終受入 | 自動回帰、使い捨て実Codex・実規模測定、通常画面結果照合、運用手順と未確認事項記録 |

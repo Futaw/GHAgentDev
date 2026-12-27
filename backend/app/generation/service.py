@@ -218,7 +218,10 @@ class GenerationService:
         if job is None:
             raise GenerationJobNotFoundError("Generation Jobが見つかりません。")
         if job.status == "cancelled":
-            await self.runner.event_buffer(job.id).publish("job.cancelled", {"job_id": str(job.id)})
+            # A terminal REST result does not need a new buffer after replay expiry.
+            buffer = self.runner.events.get(job.id)
+            if buffer is not None and job.id in self.runner.tasks:
+                await buffer.publish("job.cancelled", {"job_id": str(job.id)})
         elif job.status == "running":
             await self.runner.cancel(job)
         return job
@@ -330,7 +333,7 @@ class GenerationService:
                 gate=self.runner.semaphore,
                 should_run=lambda: self.store.is_queued(job.id),
             )
-            self.runner.tasks[job.id] = task
+            self.runner.register_task(job.id, task)
         except Exception as exc:
             await self.store.mark_terminal(
                 job.id,

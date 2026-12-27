@@ -18,7 +18,7 @@ from backend.app.api.routes import router
 from backend.app.api.source_routes import router as source_router
 from backend.app.api.viewer_routes import router as viewer_router
 from backend.app.auth import AuthService
-from backend.app.chat import ChatConflictError, ChatNotFoundError, ChatService
+from backend.app.chat import ChatConflictError, ChatLimitError, ChatNotFoundError, ChatService
 from backend.app.codex import (
     CodexAppServer,
     CodexConnectionError,
@@ -65,6 +65,8 @@ from backend.app.sources.errors import SourceError
 from backend.app.sources.service import SourceService
 from backend.app.sources.snapshot import SnapshotService
 from backend.app.sources.store import SourceStore
+from backend.app.streaming import StreamLimiter
+from backend.app.worker_guard import single_worker
 
 logger = logging.getLogger(__name__)
 
@@ -120,13 +122,14 @@ def create_app(config: Settings | None = None, codex: CodexAppServer | None = No
     )
 
     @asynccontextmanager
-    async def lifespan(app: FastAPI):
+    async def run_lifespan(app: FastAPI):
         cleanup_task: asyncio.Task[None] | None = None
         qa_cleanup_task: asyncio.Task[None] | None = None
         app.state.settings = app_settings
         app.state.codex = codex_client
         app.state.auth_service = AuthService(codex_client, app_settings)
         app.state.chat_service = ChatService(codex_client, app_settings)
+        app.state.stream_limiter = StreamLimiter(app_settings.sse_max_connections)
         app.state.database = database
         app.state.repository_service = repository_service
         app.state.generation_store = generation_store
@@ -159,6 +162,8 @@ def create_app(config: Settings | None = None, codex: CodexAppServer | None = No
                 while True:
                     await asyncio.sleep(30)
                     qa_runner.prune()
+                    generation_runner.prune()
+                    app.state.chat_service.prune()
 
             qa_cleanup_task = asyncio.create_task(prune_qa_events(), name="qa-event-cleanup")
             yield
@@ -170,12 +175,20 @@ def create_app(config: Settings | None = None, codex: CodexAppServer | None = No
                 cleanup_task.cancel()
                 await asyncio.gather(cleanup_task, return_exceptions=True)
             await operation_runner.shutdown()
+            await app.state.chat_service.shutdown()
             try:
                 await codex_client.stop()
             finally:
                 await database.close()
 
+    @asynccontextmanager
+    async def lifespan(app: FastAPI):
+        with single_worker(workspace.root):
+            async with run_lifespan(app):
+                yield
+
     app = FastAPI(title="RepoSpec Viewer API", version="0.1.0", lifespan=lifespan)
+    app.state.stream_limiter = StreamLimiter(app_settings.sse_max_connections)
     app.add_middleware(
         CORSMiddleware,
         allow_origins=["http://localhost:5173", "http://127.0.0.1:5173"],
@@ -206,7 +219,9 @@ def create_app(config: Settings | None = None, codex: CodexAppServer | None = No
             "img-src 'self' data:; connect-src 'self'; object-src 'none'; "
             "base-uri 'none'; frame-ancestors 'none'; form-action 'none'"
         )
-        if "/sources/" in request.url.path:
+        if "/sources/" in request.url.path or request.url.path.startswith(
+            ("/api/chat/", "/api/turns/", "/api/generation-jobs/", "/api/viewer-turns/")
+        ):
             response.headers["Cache-Control"] = "no-store"
             response.headers["X-Content-Type-Options"] = "nosniff"
         return response
@@ -357,6 +372,10 @@ def create_app(config: Settings | None = None, codex: CodexAppServer | None = No
     @app.exception_handler(ChatNotFoundError)
     async def not_found_handler(request: Request, exc: ChatNotFoundError) -> JSONResponse:
         return _problem(request, 404, "Resource not found", str(exc), "RESOURCE_NOT_FOUND", False)
+
+    @app.exception_handler(ChatLimitError)
+    async def chat_limit_handler(request: Request, exc: ChatLimitError) -> JSONResponse:
+        return _problem(request, 429, "Chat limit", str(exc), "CHAT_LIMIT", True)
 
     @app.exception_handler(ChatConflictError)
     async def conflict_handler(request: Request, exc: ChatConflictError) -> JSONResponse:

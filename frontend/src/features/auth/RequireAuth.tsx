@@ -2,6 +2,7 @@ import { useEffect } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Navigate, Outlet } from 'react-router-dom'
 import { getAuthStatus } from './authApi'
+import { clearChatStorage } from '../chat/chatStorage'
 
 export function RequireAuth() {
   const auth = useQuery({ queryKey: ['auth'], queryFn: getAuthStatus, retry: false })
@@ -9,6 +10,7 @@ export function RequireAuth() {
   const client = useQueryClient()
   const status = auth.data?.status
   useEffect(() => {
+    if (status === 'unauthenticated' || status === 'expired') clearChatStorage()
     if (status && status !== 'authenticated') {
       client.removeQueries({ predicate: query =>
         ['viewerConversations', 'viewerMessages', 'viewerTurns', 'referenceSource'].includes(String(query.queryKey[0])),

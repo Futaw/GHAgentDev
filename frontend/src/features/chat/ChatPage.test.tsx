@@ -52,6 +52,7 @@ async function getReadyInput() {
 }
 
 beforeEach(() => {
+  sessionStorage.clear()
   vi.stubGlobal('EventSource', MockEventSource)
   Object.defineProperty(Element.prototype, 'scrollIntoView', {
     configurable: true,

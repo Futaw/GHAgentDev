@@ -214,7 +214,7 @@ Message送信は長時間HTTP requestにせず、Turn作成後に`202 Accepted`�
 
 Session作成では、Codex App Serverの`thread/start`が成功してからSessionを公開する。失敗したSessionをSession辞書とThread対応表へ残さない。
 
-回答中にFrontendの子Routeを移動しても、`ChatSessionProvider`が同じSSE接続を維持する。ブラウザ再読み込み後のSession復帰、Session snapshotの拡張、新しいSSE接続でのevent cursor指定はPhase 4で扱う。
+回答中にFrontendの子Routeを移動しても、`ChatSessionProvider`が同じSSE接続を維持する。P4-02では`GET /api/chat/sessions/{session_id}`に`messages`、最新Turn、`sequence`、`accepted_turn_id`を追加し、同じlockでsnapshotと採番を整合させる。Chat送信は任意の`Idempotency-Key`を受け付け、同じkey/本文は同じTurnを返す（異なる本文は409）。Session数20、メッセージ100件、UTF-8本文1 MiB、最終操作から24時間を既定上限とする。
 
 Session作成がCodex接続エラーで失敗した場合は、`503 / CODEX_UNAVAILABLE / retryable: true`を返す。request timeoutは接続断と区別し、`504 / CODEX_TIMEOUT / retryable: true`を返す。Backendはoperation、problem code、trace ID、安全な失敗分類をwarning levelで記録する。認証情報、Message本文、Workspace絶対パスは記録しない。
 
@@ -457,7 +457,7 @@ data: {"turn_id":"...","sequence":184,"delta":"..."}
 - 再送できない場合はRESTで最終状態を取得させる
 - クライアント切断だけでTurn/Jobを自動キャンセルしない
 
-初期は同一プロセス内のbounded event bufferで実装できる。複数FastAPIインスタンスに拡張する前にRedis Streams等の共有brokerへ移行する。
+P4-02ではChat・Generation・Q&Aが共通の再送範囲検査を使う。`after`と`Last-Event-ID`を検証し、両方有効な場合headerを使う。範囲外、buffer消失、終端、接続上限ではIDなしの`stream.reset`を返してREST取得を促す。既定20秒のheartbeatは採番しない。3系統の接続を合計64、Generation/Q&Aの終端bufferを各128件・600秒までに制限する。単一workerと同一プロセス内のbounded bufferを維持し、Workspaceの排他lockで二重起動を検知する。永続SSEや複数workerは導入しない。詳細は[Phase 4詳細設計4章](./phase-4-detailed-design.md#4-sseと状態復元)。
 
 ## 11. データモデル
 

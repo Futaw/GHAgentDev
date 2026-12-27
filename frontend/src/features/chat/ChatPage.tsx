@@ -8,6 +8,8 @@ const progressLabels: Record<ProgressStage, string> = {
   running: 'Codexが処理しています',
   answering: '回答を作成しています',
   reconnecting: '進捗表示へ再接続しています',
+  recovering: 'サーバーから回答と状態を取得しています',
+  recovery_wait: '状態を取得できませんでした。再取得してください',
 }
 
 function useElapsedSeconds(startedAt: number | null) {
@@ -41,8 +43,11 @@ export function ChatPage() {
     requestTraceId,
     busy,
     canCancel,
+    canRetryMessage,
     ensureSession,
     retrySession,
+    newSession,
+    recoverNow,
     submit,
     cancel,
     retryLastMessage,
@@ -103,6 +108,7 @@ export function ChatPage() {
                 <p className="elapsed" aria-live="off">経過時間 {formatElapsed(elapsed)}</p>
                 {elapsed >= 30 && <p className="delay-note">通常より時間がかかっています。処理は継続中です。</p>}
               </div>
+              {progressStage === 'recovery_wait' && <button type="button" onClick={recoverNow}>状態を再取得</button>}
               {canCancel && <button type="button" className="stop" onClick={() => void cancel()}>中止</button>}
             </section>
           )}
@@ -110,9 +116,10 @@ export function ChatPage() {
             <div className="error-card" role="alert">
               <p>{state.error}</p>
               {requestTraceId && <small>トレースID: {requestTraceId}</small>}
-              <button type="button" onClick={() => retryLastMessage()}>同じ内容を再送信</button>
+              {canRetryMessage && !busy && <button type="button" onClick={() => retryLastMessage()}>同じ内容を再送信</button>}
             </div>
           )}
+          {sessionStatus === 'ready' && !busy && <button type="button" className="secondary" onClick={() => void newSession()}>新しいセッション</button>}
           <div ref={endRef} />
         </div>
         <form className="composer" onSubmit={handleSubmit}>

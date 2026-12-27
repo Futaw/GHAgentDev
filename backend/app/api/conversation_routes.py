@@ -131,4 +131,12 @@ async def events(
     cursor = cursor_value(after, last_event_id)
     svc = service(request)
     await svc.store.turn(turn_id)
-    return stream_response(request, svc.store, request.app.state.qa_runner, turn_id, cursor)
+    return stream_response(
+        request,
+        svc.store,
+        request.app.state.qa_runner,
+        turn_id,
+        cursor,
+        svc.settings.sse_heartbeat_seconds,
+        request.app.state.stream_limiter,
+    )

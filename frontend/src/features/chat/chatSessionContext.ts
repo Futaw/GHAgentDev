@@ -3,7 +3,7 @@ import type { ProblemDetails } from '../../lib/api'
 import type { ChatState } from './chatReducer'
 
 export type SessionStatus = 'uninitialized' | 'preparing' | 'ready' | 'failed'
-export type ProgressStage = 'submitting' | 'accepted' | 'running' | 'answering' | 'reconnecting'
+export type ProgressStage = 'submitting' | 'accepted' | 'running' | 'answering' | 'reconnecting' | 'recovering' | 'recovery_wait'
 
 export type ChatSessionContextValue = {
   sessionStatus: SessionStatus
@@ -14,8 +14,11 @@ export type ChatSessionContextValue = {
   requestTraceId: string
   busy: boolean
   canCancel: boolean
+  canRetryMessage: boolean
   ensureSession: () => Promise<void>
   retrySession: () => Promise<void>
+  newSession: () => Promise<void>
+  recoverNow: () => void
   submit: (content: string) => boolean
   cancel: () => Promise<void>
   retryLastMessage: () => boolean

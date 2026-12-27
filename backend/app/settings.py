@@ -18,8 +18,13 @@ class Settings(BaseSettings):
     test_chat_workspace: Path = Field(default_factory=Path.cwd)
     codex_request_timeout_seconds: float = 30
     codex_restart_delay_seconds: float = 2
-    sse_heartbeat_seconds: float = 20
-    sse_event_buffer_size: int = 500
+    sse_heartbeat_seconds: float = Field(default=20, gt=0, le=30, allow_inf_nan=False)
+    sse_event_buffer_size: int = Field(default=500, gt=0, le=500)
+    sse_max_connections: int = Field(default=64, gt=0, le=64)
+    chat_max_sessions: int = Field(default=20, gt=0, le=20)
+    chat_max_messages: int = Field(default=100, ge=2, le=100)
+    chat_max_bytes: int = Field(default=1_048_576, gt=0, le=1_048_576)
+    chat_session_ttl_seconds: float = Field(default=86400, gt=0, le=86400, allow_inf_nan=False)
     generation_enabled: bool = False
     qa_enabled: bool = False
     qa_timeout_seconds: float = Field(default=300, gt=0, allow_inf_nan=False)
@@ -32,7 +37,7 @@ class Settings(BaseSettings):
     source_max_response_bytes: int = Field(default=262144, gt=0, le=262144)
     generation_timeout_seconds: float = 900
     generation_max_concurrency: int = 2
-    generation_event_buffer_size: int = 200
+    generation_event_buffer_size: int = Field(default=200, gt=0, le=200)
     viewer_document_max_bytes: int = 1_048_576
     viewer_max_sections: int = 20
     viewer_max_blocks: int = 100

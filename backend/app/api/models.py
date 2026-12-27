@@ -31,6 +31,10 @@ class ChatMessageRequest(BaseModel):
         value = value.strip()
         if not value:
             raise ValueError("content must not be blank")
+        try:
+            value.encode("utf-8")
+        except UnicodeEncodeError as exc:
+            raise ValueError("content must be valid UTF-8") from exc
         return value
 
 

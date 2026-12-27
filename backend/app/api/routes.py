@@ -16,6 +16,7 @@ from backend.app.api.models import (
 from backend.app.auth import AuthService
 from backend.app.chat import ChatService
 from backend.app.events import EventBuffer, encode_sse
+from backend.app.streaming import cursor_value, loss_aware_response
 
 router = APIRouter(prefix="/api")
 
@@ -115,8 +116,14 @@ async def create_chat_session(request: Request) -> dict[str, object]:
 
 
 @router.get("/chat/sessions/{session_id}")
-async def get_chat_session(request: Request, session_id: str) -> dict[str, object]:
-    return _chat(request).serialize_session(_chat(request).get_session(session_id))
+async def get_chat_session(
+    request: Request,
+    session_id: str,
+    idempotency_key: Annotated[
+        str | None, Header(alias="Idempotency-Key", min_length=1, max_length=128)
+    ] = None,
+) -> dict[str, object]:
+    return await _chat(request).snapshot(session_id, idempotency_key)
 
 
 @router.get("/chat/sessions/{session_id}/messages")
@@ -134,8 +141,11 @@ async def send_chat_message(
     request: Request,
     session_id: str,
     payload: ChatMessageRequest,
+    idempotency_key: Annotated[
+        str | None, Header(alias="Idempotency-Key", min_length=1, max_length=128)
+    ] = None,
 ) -> dict[str, str]:
-    turn = await _chat(request).send_message(session_id, payload.content)
+    turn = await _chat(request).send_message(session_id, payload.content, idempotency_key)
     return {
         "turn_id": turn.id,
         "status": turn.status,
@@ -152,19 +162,26 @@ async def get_turn(request: Request, turn_id: str) -> dict[str, object]:
 async def turn_events(
     request: Request,
     turn_id: str,
+    after: str | None = None,
     last_event_id: Annotated[str | None, Header(alias="Last-Event-ID")] = None,
 ) -> StreamingResponse:
-    turn = _chat(request).get_turn(turn_id)
-    return StreamingResponse(
-        _event_stream(
-            request,
-            turn.events,
-            request.app.state.settings.sse_heartbeat_seconds,
-            _event_id(last_event_id),
-            {"turn.completed", "turn.failed", "turn.cancelled"},
-        ),
-        media_type="text/event-stream",
-        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    service = _chat(request)
+    cursor = cursor_value(after, last_event_id)
+    turn = service.get_turn(turn_id)
+
+    async def is_active():
+        return turn.status in {"queued", "running"}
+
+    return loss_aware_response(
+        request,
+        identity_field="turn_id",
+        identity=turn_id,
+        cursor=cursor,
+        get_buffer=lambda: turn.events,
+        is_active=is_active,
+        terminal_events={"turn.completed", "turn.failed", "turn.cancelled"},
+        heartbeat_seconds=request.app.state.settings.sse_heartbeat_seconds,
+        limiter=request.app.state.stream_limiter,
     )
 
 

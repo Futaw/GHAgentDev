@@ -21,6 +21,13 @@ class EventBuffer:
         self._sequence = 0
         self._condition = asyncio.Condition()
 
+    @property
+    def sequence(self) -> int:
+        return self._sequence
+
+    def discard_replay(self) -> None:
+        self._events.clear()
+
     def contains_cursor(self, sequence: int) -> bool:
         oldest = self._events[0].sequence if self._events else self._sequence + 1
         return oldest - 1 <= sequence <= self._sequence
