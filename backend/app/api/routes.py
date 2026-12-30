@@ -66,7 +66,14 @@ async def health(request: Request) -> dict[str, object]:
         "status": "ok",
         "http_server": True,
         "app_server_connected": codex.connected,
-        "app_server_error": None if codex.connected else codex.last_error,
+        "app_server_error": None
+        if codex.connected
+        else (
+            codex.last_error
+            if codex.last_error
+            in ("disconnected", "connection_failed", "process_cleanup_unconfirmed")
+            else "connection_failed"
+        ),
     }
 
 
@@ -112,6 +119,7 @@ async def auth_logout(request: Request) -> Response:
 @router.post("/chat/sessions", status_code=status.HTTP_201_CREATED)
 async def create_chat_session(request: Request) -> dict[str, object]:
     session = await _chat(request).create_session()
+    request.state.audit_ids = {"operation_id": session.id}
     return _chat(request).serialize_session(session)
 
 
@@ -146,6 +154,7 @@ async def send_chat_message(
     ] = None,
 ) -> dict[str, str]:
     turn = await _chat(request).send_message(session_id, payload.content, idempotency_key)
+    request.state.audit_ids = {"turn_id": turn.id, "operation_id": turn.id}
     return {
         "turn_id": turn.id,
         "status": turn.status,

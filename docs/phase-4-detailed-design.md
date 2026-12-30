@@ -1,6 +1,6 @@
 # Phase 4 詳細設計：品質と運用
 
-- 状態: 設計承認済み、P4-01マージ済み、P4-02実装済み（P4-03以降は未実装）
+- 状態: 設計承認済み、P4-01・P4-02マージ済み、P4-03実装済み（レビュー対象）。P4-04以降は未実装
 - 調査対象: main `48f383e`、2026-12-22
 - 正本: [概要](./README.md)、[Frontend](./frontend-spec.md)、[Backend](./backend-spec.md)、[Phase 0復帰](./phase-0-chat-recovery-detailed-design.md)、[Phase 1](./phase-1-detailed-design.md)、[Phase 2](./phase-2-detailed-design.md)、[Phase 3](./phase-3-detailed-design.md)
 - 本書はPhase 4の実装時の具体化案である。既存仕様との相違は該当実装PRで関連文書も更新する。既存のViewer本文、版別履歴、保持refと固定Commitを変更・破棄しない。
@@ -72,6 +72,8 @@ Frontendは同一実行単位のsequenceを保持し、重複を無視、欠番�
 
 ## 5. 監査ログと機密情報
 
+P4-03ではアプリ内のJob・Turn UUIDを相関キーとし、再起動時も保存済みIDから中断を追えるため永続trace列を追加しない。外部のThread・Turn IDや認証プロバイダーのIDは出力しない。書込み失敗時は固定警告とカウンターで欠落を示し、操作自体の成否は保存結果で判定する。[運用手順](./audit-log-operations.md)と[検証記録](./verification/2026-12-28-phase-4-p403.md)を参照。
+
 主要操作（認証状態変更、Repository登録/Clone/Sync/削除、Viewer生成/再生成/削除、Q&A受付/中止/再試行、起動回復、安全検査失敗）について受付・終端・失敗を固定event名でJSON一行にする。UTC時刻、event、outcome、duration、検証済みtrace ID、必要なdomain ID、固定分類のerror codeをallowlistで出力する。非同期処理は受付時のtrace IDをJob/Turnに引き継ぎ、後続RESTのrequest trace IDとoperation IDを区別する。trace IDは既存の長さ・文字種検証を全経路で統一し、外部入力を無検証でログに入れない。既存Job/TurnのIDを相関キーとして使い、永続trace IDが必要な処理に限ってnullable列をMigrationで追加する案。既存行はIDによる照合にfallbackする。
 
 許可項目以外は記録しない。token、認証ヘッダー、Cookie、DB URL、環境変数、prompt、質問・回答、生成文書、ソース本文、Git stderr、JSON-RPC raw、ローカル絶対path、例外文字列を出さない。URLや任意文字列の正規表現置換だけに依存せず、第三者ライブラリ・access log・例外ログも経路別に抑止/安全化し、既知の非機密sentinelで検査する。機密を識別できない場合は値全体を破棄する。APIエラーも固定文言とtrace IDを返す。
@@ -108,8 +110,8 @@ API追加は後方互換フィールドを基本とし、cursor不正は422、Ch
 | 順 | PR | 内容・受入条件 |
 | --- | --- | --- |
 | P4-01 | 古いViewer警告 | 3画面、3状態、同期/再生成の再取得、A/Bと旧版保護のテスト（PR #52マージ済み） |
-| P4-02 | SSE/Chat復帰 | 共通reset/順序・REST復元、Chat snapshot/idempotency、3経路と再起動の競合試験（実装済み。PRレビュー・マージ待ち） |
-| P4-03 | 監査 | allowlist構造化ログ、非同期相関、保持運用、秘密sentinel試験。必要な場合のみ互換Migration |
+| P4-02 | SSE/Chat復帰 | 共通reset/順序・REST復元、Chat snapshot/idempotency、3経路と再起動の競合試験（マージ済み） |
+| P4-03 | 監査 | 固定項目のJSON、非同期の相関、保管運用、非機密sentinel試験。既存UUIDを利用してMigration不要（実装済み・レビュー対象） |
 | P4-04 | 規模と後始末 | 時間・容量監視、Sync整合、取消/停止証明、測定と運用上の限界。固定ref保護 |
 | P4-05 | E2E・最終受入 | 自動回帰、使い捨て実Codex・実規模測定、通常画面結果照合、運用手順と未確認事項記録 |
 

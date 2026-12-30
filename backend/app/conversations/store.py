@@ -9,6 +9,7 @@ from uuid import UUID, uuid4
 from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from backend.app import audit
 from backend.app.conversations.errors import QaError
 from backend.app.conversations.models import (
     ACTIVE,
@@ -313,10 +314,13 @@ class ConversationStore:
                 return turn
             if turn.cancel_requested_at is None:
                 turn.cancel_requested_at = now
-            if turn.status == "queued":
+            queued = turn.status == "queued"
+            if queued:
                 turn.status, turn.current_phase, turn.completed_at = "cancelled", "done", now
             turn.updated_at = now
-            return turn
+        if queued:
+            audit.terminal(turn_id, "cancelled")
+        return turn
 
     async def fail_active(self, turn_id: UUID, code: str, detail: str) -> bool:
         async with self.sessions() as session, session.begin():
@@ -334,7 +338,9 @@ class ConversationStore:
                     error_retryable=True,
                 )
             )
-            return result.rowcount == 1
+        if result.rowcount == 1:
+            audit.terminal(turn_id, "failed", error_code=code)
+        return result.rowcount == 1
 
     async def recover_interrupted(self) -> int:
         async with self.sessions() as session, session.begin():
@@ -342,6 +348,7 @@ class ConversationStore:
             result = await session.execute(
                 update(ViewerTurnModel)
                 .where(ViewerTurnModel.status.in_(ACTIVE))
+                .returning(ViewerTurnModel.id)
                 .values(
                     status="failed",
                     current_phase="done",
@@ -352,7 +359,16 @@ class ConversationStore:
                     error_retryable=True,
                 )
             )
-            return result.rowcount
+            ids = list(result.scalars())
+        for identity in ids:
+            audit.emit(
+                "qa.recovery",
+                "interrupted",
+                turn_id=identity,
+                operation_id=identity,
+                error_code="QA_INTERRUPTED",
+            )
+        return len(ids)
 
     async def execution_context(self, turn_id: UUID):
         async with self.sessions() as session:
@@ -482,7 +498,9 @@ class ConversationStore:
                     error_retryable=retryable,
                 )
             )
-            return result.rowcount == 1
+        if result.rowcount == 1:
+            audit.terminal(turn_id, status, error_code=code)
+        return result.rowcount == 1
 
     async def save_answer(self, turn_id: UUID, answer, safety_check) -> bool:
         async with self.sessions() as session, session.begin():
@@ -530,4 +548,5 @@ class ConversationStore:
             turn.completed_at = turn.updated_at = conversation.updated_at = now
             await session.flush()
             safety_check()
-            return True
+        audit.terminal(turn_id, "completed")
+        return True

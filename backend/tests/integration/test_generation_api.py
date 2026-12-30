@@ -366,7 +366,7 @@ async def git(path: Path, *arguments: str) -> str:
     ],
 )
 async def test_generation_api_saves_only_validated_viewer(
-    tmp_path: Path, fault: str, monkeypatch, caplog
+    tmp_path: Path, fault: str, monkeypatch, capsys
 ) -> None:
     from backend.app.main import create_app
 
@@ -601,21 +601,35 @@ async def test_generation_api_saves_only_validated_viewer(
                 assert error["trace_id"] == job_id
                 viewers = await client.get(f"/api/repositories/{repository_id}/viewers")
                 assert viewers.json()["items"] == []
+                output = capsys.readouterr().out
+                records = [json.loads(line) for line in output.splitlines()]
+                terminal = next(
+                    row
+                    for row in records
+                    if row["event"] == "generation.job"
+                    and row["outcome"] == "failed"
+                    and row.get("job_id") == job_id
+                )
+                assert terminal["operation_id"] == job_id
+                assert terminal["error_code"] == error["code"]
+                assert terminal["trace_id"] == created.headers["X-Trace-ID"]
+                assert "never-log-sensitive" not in output
+                assert "/private/secret" not in output
                 if fault == "save_database_error":
-                    assert "operation=saving_viewer" in caplog.text
-                    assert "sqlstate=22P05" in caplog.text
-                    assert "never-log-sensitive" not in caplog.text
+                    assert any(row.get("stage") == "saving_viewer" for row in records)
+                    assert any(row.get("sqlstate") == "22P05" for row in records)
+                    assert "never-log-sensitive" not in output
                 if fault in {"invalid_output_schema", "turn_failed"}:
                     assert error["retryable"] is (fault == "turn_failed")
-                    assert f"job_id={job_id}" in caplog.text
-                    assert f"trace_id={job_id}" in caplog.text
-                    assert f"classification={fault}" in caplog.text
+                    assert any(row.get("job_id") == job_id for row in records)
+                    assert any(row.get("operation_id") == job_id for row in records)
+                    assert any(row.get("classification") == fault for row in records)
                     events = await app.state.generation_service.runner.event_buffer(
                         UUID(job_id)
                     ).wait_after(0, 0)
                     published = json.dumps([event.payload for event in events])
-                    assert "never-log-sensitive" not in caplog.text + detail.text + published
-                    assert "/private/secret" not in caplog.text + detail.text + published
+                    assert "never-log-sensitive" not in output + detail.text + published
+                    assert "/private/secret" not in output + detail.text + published
                     assert codex.turn_count == 1
                     assert not await git(
                         repository, "for-each-ref", "--format=%(refname)", "refs/repospec/"
@@ -623,8 +637,10 @@ async def test_generation_api_saves_only_validated_viewer(
                 if fault in {"turn_deadline_cleanup", "transport_cleanup"}:
                     assert error["retryable"] is False
                     assert "Backendを再起動" in error["message"]
-                    assert "classification=ProcessCleanupError" in caplog.text
-                    assert "never-log-sensitive" not in caplog.text + detail.text
+                    assert any(
+                        row.get("classification") == "ProcessCleanupError" for row in records
+                    )
+                    assert "never-log-sensitive" not in output + detail.text
                 if fault == "transport_disconnect":
                     assert error["retryable"] is True
                 if fault in {"config_timeout", "disconnect", "thread_missing", "thread_timeout"}:
@@ -633,8 +649,16 @@ async def test_generation_api_saves_only_validated_viewer(
                     assert codex.turn_count == 1
                 if fault in {"ambiguous_final", "ambiguous_null"}:
                     assert codex.turn_count == 2
-                    assert "attempt=initial classification=unusable_output" in caplog.text
-                    assert "attempt=repair classification=unusable_output" in caplog.text
+                    assert any(
+                        row.get("stage") == "initial"
+                        and row.get("classification") == "unusable_output"
+                        for row in records
+                    )
+                    assert any(
+                        row.get("stage") == "repair"
+                        and row.get("classification") == "unusable_output"
+                        for row in records
+                    )
                     assert not await git(
                         repository, "for-each-ref", "--format=%(refname)", "refs/repospec/"
                     )

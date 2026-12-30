@@ -8,6 +8,7 @@ from uuid import UUID
 from sqlalchemy import delete, exists, select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from backend.app import audit
 from backend.app.conversations.models import ConversationModel
 from backend.app.generation.models import GenerationJobModel, GenerationStatus, ViewerModel
 from backend.app.repositories.models import RepositoryModel, RepositoryStatus
@@ -172,7 +173,8 @@ class GenerationStore:
             job = await session.get(GenerationJobModel, job_id, with_for_update=True)
             if job is None:
                 return None
-            if job.status == GenerationStatus.QUEUED.value:
+            queued = job.status == GenerationStatus.QUEUED.value
+            if queued:
                 job.cancel_requested_at = now
                 job.status = GenerationStatus.CANCELLED.value
                 job.completed_at = now
@@ -180,6 +182,8 @@ class GenerationStore:
                 job.cancel_requested_at = now
             job.updated_at = now
             await session.commit()
+            if queued:
+                audit.terminal(job_id, "cancelled")
             return job
 
     async def is_cancel_requested(self, job_id: UUID) -> bool:
@@ -218,6 +222,8 @@ class GenerationStore:
                 )
             )
             await session.commit()
+            if result.rowcount == 1:
+                audit.terminal(job_id, status.value, error_code=error_code)
             return result.rowcount == 1
 
     async def save_viewer(
@@ -282,6 +288,7 @@ class GenerationStore:
                 if safety_check:
                     safety_check()
                 await session.commit()
+                audit.terminal(job_id, "completed", viewer_id=viewer.id)
                 return True
 
     async def update_appearance(

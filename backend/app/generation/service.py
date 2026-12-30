@@ -2,12 +2,12 @@ from __future__ import annotations
 
 import hashlib
 import json
-import logging
 from datetime import UTC, datetime
 from uuid import UUID, uuid4
 
 from sqlalchemy.exc import IntegrityError
 
+from backend.app import audit
 from backend.app.generation.models import (
     GenerationJobModel,
     GenerationOperation,
@@ -31,8 +31,6 @@ from backend.app.viewers.options import (
     TARGET_AUDIENCES,
     THEMES,
 )
-
-LOGGER = logging.getLogger(__name__)
 
 
 class GenerationDisabledError(RuntimeError):
@@ -126,7 +124,7 @@ class GenerationService:
         request_hash = _request_hash("create", repository_id, None, normalized)
         existing = await self._idempotent(repository_id, idempotency_key, request_hash)
         if existing:
-            return existing
+            return self._replay(existing)
         repository = await self.repositories.get(repository_id)
         if repository.status != RepositoryStatus.READY.value or not repository.latest_commit_sha:
             raise GenerationAlreadyRunningError("Repositoryを現在利用できません。")
@@ -151,7 +149,7 @@ class GenerationService:
         request_hash = _request_hash("regenerate", viewer.repository_id, viewer_id, payload)
         existing = await self._idempotent(viewer.repository_id, idempotency_key, request_hash)
         if existing:
-            return existing
+            return self._replay(existing)
         repository = await self.repositories.get(viewer.repository_id)
         if repository.status != "ready" or not repository.latest_commit_sha:
             raise GenerationAlreadyRunningError("Repositoryを現在利用できません。")
@@ -194,7 +192,7 @@ class GenerationService:
         request_hash = _request_hash("retry", original.repository_id, original.id, payload)
         existing = await self._idempotent(original.repository_id, idempotency_key, request_hash)
         if existing:
-            return existing
+            return self._replay(existing)
         repository = await self.repositories.get(original.repository_id)
         if repository.status != "ready" or await self.store.has_active_job(original.repository_id):
             raise GenerationAlreadyRunningError("Repositoryの別の処理が実行中です。")
@@ -268,6 +266,13 @@ class GenerationService:
     async def recover_interrupted(self) -> int:
         ids = await self.store.recover_interrupted()
         for job_id in ids:
+            audit.emit(
+                "generation.recovery",
+                "interrupted",
+                job_id=job_id,
+                operation_id=job_id,
+                error_code="OPERATION_INTERRUPTED",
+            )
             job = await self.store.get_job(job_id)
             if job:
                 repository = await self.repositories.get(job.repository_id)
@@ -290,11 +295,12 @@ class GenerationService:
                         await self.runner.refs.restore(path, expected)
                         stale = await self.runner.refs.reconcile(path, set(expected))
                         removed += len(stale)
-            except Exception as exc:
-                LOGGER.warning(
-                    "Viewer Git ref reconciliation failed: %s",
-                    type(exc).__name__,
-                    extra={"repository_id": str(repository.id)},
+            except Exception:
+                audit.emit(
+                    "generation.cleanup",
+                    "failed",
+                    repository_id=repository.id,
+                    error_code="CLEANUP_DEFERRED",
                 )
                 continue
         return removed
@@ -302,6 +308,11 @@ class GenerationService:
     def _enabled(self) -> None:
         if not self.settings.generation_enabled:
             raise GenerationDisabledError("security gateが未完了のためViewer生成は無効です。")
+
+    @staticmethod
+    def _replay(existing: GenerationJobModel) -> GenerationJobModel:
+        audit.emit("generation.replay", "replayed", job_id=existing.id, operation_id=existing.id)
+        return existing
 
     async def _idempotent(
         self, repository_id: UUID, key: str, request_hash: str
@@ -323,16 +334,24 @@ class GenerationService:
         except IntegrityError as exc:
             existing = await self.store.get_idempotent_job(job.repository_id, job.idempotency_key)
             if existing and existing.request_hash == job.request_hash:
-                return existing
+                return self._replay(existing)
             raise GenerationAlreadyRunningError("Viewer生成はすでに実行中です。") from exc
-        path = self.repositories.workspace.repository_path(workspace_key)
+        op = audit.begin(
+            "generation.job",
+            job.id,
+            job_id=job.id,
+            repository_id=job.repository_id,
+            viewer_id=job.viewer_id,
+        )
         try:
+            path = self.repositories.workspace.repository_path(workspace_key)
             task = self.operation_runner.schedule(
                 job.repository_id,
                 lambda: self.runner.execute(job.id, path, github_url),
                 gate=self.runner.semaphore,
                 should_run=lambda: self.store.is_queued(job.id),
             )
+            op.watch(task)
             self.runner.register_task(job.id, task)
         except Exception as exc:
             await self.store.mark_terminal(

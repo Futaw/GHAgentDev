@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import asyncio
-import logging
 import re
 import time
 from dataclasses import dataclass, field
@@ -11,8 +10,8 @@ from uuid import UUID, uuid4
 
 from pydantic import ValidationError
 
+from backend.app import audit
 from backend.app.codex import CodexAppServer, CodexConnectionError, CodexTimeoutError
-from backend.app.codex.client import rpc_trace_id
 from backend.app.codex.errors import classify_turn_error
 from backend.app.events import EventBuffer
 from backend.app.generation.models import GenerationJobModel, GenerationStatus, ViewerModel
@@ -22,6 +21,7 @@ from backend.app.generation.security import (
     GenerationSecurityError,
 )
 from backend.app.generation.store import GenerationDatabaseEncodingError, GenerationStore
+from backend.app.public_errors import GENERATION_FAILURES
 from backend.app.repositories.service import RepositoryOperationRunner
 from backend.app.settings import Settings
 from backend.app.viewers.document import (
@@ -38,8 +38,6 @@ from backend.app.viewers.git_refs import (
 from backend.app.viewers.renderer import render_viewer_document
 from backend.app.viewers.sanitizer import HtmlSanitizeError, sanitize_viewer_html
 from backend.app.viewers.source_validation import SourceReferenceError, SourceReferenceValidator
-
-LOGGER = logging.getLogger(__name__)
 
 
 class GenerationRunError(RuntimeError):
@@ -188,12 +186,13 @@ class GenerationRunner:
 
             if isinstance(exc, CodexRpcError) and exc.code == -32000:
                 raise
-            LOGGER.warning(
-                "Generation baseline rejected classification=%s method=%s reason=%s trace_id=%s",
-                type(exc).__name__,
-                getattr(exc, "method", "preflight"),
-                str(exc) if isinstance(exc, GenerationSecurityError) else "rpc_failure",
-                rpc_trace_id.get(),
+            audit.emit(
+                "safety.check",
+                "failed",
+                error_code="CODEX_SANDBOX_UNSUPPORTED",
+                classification=exc.args[0]
+                if isinstance(exc, GenerationSecurityError) and exc.args
+                else "rpc_failure",
             )
             raise GenerationSecurityError("baseline_failed") from exc
 
@@ -203,7 +202,6 @@ class GenerationRunner:
         repository_path: Path,
         repository_github_url: str,
     ) -> None:
-        rpc_trace_id.set(str(job_id))
         if not await self.store.set_running(job_id):
             return
         events = self.event_buffer(job_id)
@@ -317,8 +315,8 @@ class GenerationRunner:
             except GitRefError:
                 # The DB commit is already confirmed. Keep completed and let
                 # reconciliation collect orphan refs; do not emit job.failed.
-                LOGGER.warning(
-                    "Generation ref cleanup deferred job_id=%s trace_id=%s", job_id, job_id
+                audit.emit(
+                    "generation.cleanup", "failed", job_id=job_id, error_code="CLEANUP_DEFERRED"
                 )
             await events.publish(
                 "job.completed", {"job_id": str(job_id), "viewer_id": str(viewer_id)}
@@ -343,11 +341,12 @@ class GenerationRunner:
                 False,
             )
         except GenerationSecurityError as exc:
-            LOGGER.warning(
-                "Generation safety check failed job_id=%s trace_id=%s classification=%s",
-                job_id,
-                job_id,
-                str(exc),
+            audit.emit(
+                "safety.check",
+                "failed",
+                job_id=job_id,
+                error_code="CODEX_SANDBOX_UNSUPPORTED",
+                classification=exc.args[0] if exc.args else None,
             )
             await self._stop_job_safely(job_id)
             await self._fail(
@@ -362,20 +361,24 @@ class GenerationRunner:
         except GenerationRunError as exc:
             if exc.code == "CODEX_UNAVAILABLE":
                 await self._stop_job_safely(job_id)
-            await self._fail(job_id, exc.code, str(exc), exc.retryable)
+            await self._fail(
+                job_id,
+                exc.code,
+                GENERATION_FAILURES.get(exc.code, "Viewerを生成できませんでした。"),
+                exc.retryable,
+            )
         except Exception as exc:
             state = getattr(getattr(exc, "orig", None), "sqlstate", None)
             state = (
                 state if isinstance(state, str) and re.fullmatch(r"[A-Z0-9]{5}", state) else None
             )
-            LOGGER.error(
-                "Generation failed job_id=%s trace_id=%s operation=%s "
-                "classification=%s sqlstate=%s",
-                job_id,
-                job_id,
-                operation,
-                type(exc).__name__,
-                state,
+            audit.emit(
+                "generation.error",
+                "failed",
+                job_id=job_id,
+                stage=operation,
+                sqlstate=state,
+                error_code="GENERATION_FAILED",
             )
             await self._fail(job_id, "GENERATION_FAILED", "Viewerを生成できませんでした。", True)
         finally:
@@ -400,8 +403,8 @@ class GenerationRunner:
                         if new_ref and terminal and terminal.status != "completed":
                             await self.refs.delete(str(repository_path), new_ref)
             except GitRefError:
-                LOGGER.warning(
-                    "Generation ref cleanup deferred job_id=%s trace_id=%s", job_id, job_id
+                audit.emit(
+                    "generation.cleanup", "failed", job_id=job_id, error_code="CLEANUP_DEFERRED"
                 )
             self.tasks.pop(job_id, None)
             self.cleanup_failures.discard(job_id)
@@ -442,12 +445,12 @@ class GenerationRunner:
             try:
                 return parse_viewer_document(raw, self.settings.viewer_document_max_bytes)
             except (ValidationError, ValueError) as first_error:
-                LOGGER.warning(
-                    "Generation document validation failed "
-                    "job_id=%s trace_id=%s attempt=initial classification=%s",
-                    job.id,
-                    job.id,
-                    _validation_classification(raw, first_error),
+                audit.emit(
+                    "generation.validation",
+                    "failed",
+                    job_id=job.id,
+                    stage="initial",
+                    classification=_validation_classification(raw, first_error),
                 )
                 fields = _validation_fields(first_error)
                 raw = await self._turn(
@@ -459,12 +462,12 @@ class GenerationRunner:
                 try:
                     return parse_viewer_document(raw, self.settings.viewer_document_max_bytes)
                 except (ValidationError, ValueError) as exc:
-                    LOGGER.warning(
-                        "Generation document validation failed "
-                        "job_id=%s trace_id=%s attempt=repair classification=%s",
-                        job.id,
-                        job.id,
-                        _validation_classification(raw, exc),
+                    audit.emit(
+                        "generation.validation",
+                        "failed",
+                        job_id=job.id,
+                        stage="repair",
+                        classification=_validation_classification(raw, exc),
                     )
                     raise GenerationRunError(
                         "DOCUMENT_SCHEMA_INVALID",
@@ -526,9 +529,12 @@ class GenerationRunner:
         if method == "app_server/connected":
             try:
                 await self.inspect_security()
-            except Exception as exc:
-                LOGGER.warning(
-                    "Generation startup baseline unavailable classification=%s", type(exc).__name__
+            except Exception:
+                audit.emit(
+                    "safety.check",
+                    "failed",
+                    stage="startup",
+                    error_code="CODEX_SANDBOX_UNSUPPORTED",
                 )
             return
         if method == "app_server/disconnected":
@@ -613,15 +619,12 @@ class GenerationRunner:
                     capture.completed.set_exception(asyncio.CancelledError())
             else:
                 classification = classify_turn_error(params.get("turn", {}).get("error"))
-                LOGGER.warning(
-                    "Generation turn failed job_id=%s trace_id=%s thread_id=%s turn_id=%s "
-                    "status=%s classification=%s",
+                audit.diagnostic(
+                    "generation.error",
                     capture.job_id,
-                    capture.job_id,
-                    capture.thread_id,
-                    capture.turn_id,
-                    capture.terminal_status or "unexpected_status",
-                    classification,
+                    job_id=capture.job_id,
+                    classification=classification,
+                    error_code="CODEX_TURN_FAILED",
                 )
                 failure = (
                     GenerationRunError(
@@ -678,11 +681,12 @@ class GenerationRunner:
 
     def _record_cleanup_failure(self, job_id: UUID, error: Exception) -> None:
         self.cleanup_failures.add(job_id)
-        LOGGER.error(
-            "Generation cleanup unconfirmed job_id=%s trace_id=%s classification=%s",
-            job_id,
-            job_id,
-            type(error).__name__,
+        audit.emit(
+            "generation.cleanup",
+            "unconfirmed",
+            job_id=job_id,
+            error_code="CLEANUP_UNCONFIRMED",
+            classification=type(error).__name__,
         )
 
     async def _phase(self, job_id: UUID, phase: str) -> None:

@@ -1,4 +1,5 @@
 import asyncio
+import json
 from uuid import uuid4
 
 import httpx
@@ -41,7 +42,7 @@ async def notify(service, session, method, **payload):
     )
 
 
-async def test_chat_snapshot_cursor_and_lost_response_idempotency():
+async def test_chat_snapshot_cursor_and_lost_response_idempotency(capsys):
     config = make_settings().model_copy(update={"sse_event_buffer_size": 2})
     codex = ControlledCodex()
     service = ChatService(codex, config)
@@ -56,7 +57,7 @@ async def test_chat_snapshot_cursor_and_lost_response_idempotency():
             created = await client.post("/api/chat/sessions")
             url = f"/api/chat/sessions/{created.json()['id']}"
             session = service.get_session(created.json()["id"])
-            headers = {"Idempotency-Key": "one"}
+            headers = {"Idempotency-Key": "P403_KEY_FIXTURE", "X-Trace-ID": "chat-create-403"}
             posted = await client.post(
                 f"{url}/messages", json={"content": "fixture"}, headers=headers
             )
@@ -80,6 +81,7 @@ async def test_chat_snapshot_cursor_and_lost_response_idempotency():
                 await client.get(events_url, params={"after": 4}, headers={"Last-Event-ID": "99"})
             ).text.count("stream.reset") == 1
             assert turn.status == "running"
+            headers["X-Trace-ID"] = "chat-replay-403"
             replay = await client.post(
                 f"{url}/messages", json={"content": "fixture"}, headers=headers
             )
@@ -96,6 +98,25 @@ async def test_chat_snapshot_cursor_and_lost_response_idempotency():
             assert completed["messages"][-1]["status"] == "completed"
             assert len(completed["messages"]) == 2
             assert "terminal" in (await client.get(events_url, params={"after": 4})).text
+            captured = capsys.readouterr()
+            assert "P403_KEY_FIXTURE" not in captured.out + captured.err
+            assert "fixture" not in captured.out + captured.err
+            assert "model-turn" not in captured.out + captured.err
+            rows = [json.loads(line) for line in captured.out.splitlines()]
+            assert any(
+                row["event"] == "stream.reset"
+                and row["classification"] == "cursor_out_of_range"
+                and row["operation_id"] == turn.id
+                for row in rows
+            )
+            lifecycle = [row for row in rows if row["event"] == "chat.turn"]
+            assert [row["outcome"] for row in lifecycle] == ["accepted", "completed"]
+            assert {row["trace_id"] for row in lifecycle} == {"chat-create-403"}
+            assert {row["turn_id"] for row in lifecycle} == {turn.id}
+            assert any(
+                row["event"] == "chat.replay" and row["trace_id"] == "chat-replay-403"
+                for row in rows
+            )
             # A new service instance represents a Backend restart, not a browser reload.
             app.state.chat_service = ChatService(codex, config)
             assert (await client.get(url)).status_code == 404

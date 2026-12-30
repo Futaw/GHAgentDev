@@ -286,3 +286,29 @@ async def test_unconfirmed_git_extraction_retains_root_and_reservation(runtime):
     # Only a Fake Git operation ran. Explicit teardown of this test-owned fixture.
     runner.ownership.record(turn.id, "stopped")
     assert (await runner.ownership.recover())["recovered"] == [str(turn.id)]
+
+
+async def test_qa_audit_correlates_after_commit_without_question_or_answer(runtime, capsys):
+    from backend.app import audit
+
+    token = audit.trace.set("qa-submit-test")
+    try:
+        turn, _ = await run(runtime)
+    finally:
+        audit.trace.reset(token)
+    assert turn.status == "completed"
+    output = capsys.readouterr()
+    raw = output.out + output.err
+    assert "SECRET" not in raw and "old first" not in raw and "質問" not in raw
+    records = [json.loads(line) for line in output.out.splitlines()]
+    decoded = json.dumps(records, ensure_ascii=False)
+    assert "質問" not in decoded and "日本語" not in decoded
+    assert "SECRET" not in decoded and "old first" not in decoded
+    rows = [row for row in records if row["event"] == "qa.turn"]
+    assert [row["outcome"] for row in rows] == ["accepted", "completed"]
+    for row in rows:
+        assert row["trace_id"] == "qa-submit-test"
+        assert row["turn_id"] == row["operation_id"] == str(turn.id)
+        assert row["conversation_id"] == str(turn.conversation_id)
+        assert row["viewer_id"] == str(runtime[1].id)
+        assert turn.codex_thread_id not in str(row)

@@ -8,6 +8,7 @@ from sqlalchemy import delete, func, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from backend.app import audit
 from backend.app.generation.models import GenerationJobModel, ViewerModel
 from backend.app.repositories.models import RepositoryModel, RepositoryStatus
 from backend.app.repositories.reservations import has_active_operation
@@ -163,7 +164,7 @@ class RepositoryStore:
     ) -> None:
         now = datetime.now(UTC)
         async with self.sessions() as session:
-            await session.execute(
+            result = await session.execute(
                 update(RepositoryModel)
                 .where(
                     RepositoryModel.id == repository_id,
@@ -185,6 +186,8 @@ class RepositoryStore:
                 )
             )
             await session.commit()
+            if result.rowcount == 1:
+                audit.terminal(repository_id, "completed")
 
     async def mark_failed(self, repository_id: UUID, code: str, message: str) -> None:
         async with self.sessions() as session:
@@ -199,6 +202,11 @@ class RepositoryStore:
                 )
             )
             await session.commit()
+            audit.terminal(
+                repository_id,
+                "interrupted" if code == "OPERATION_INTERRUPTED" else "failed",
+                error_code=code,
+            )
 
     async def recover_interrupted(self) -> int:
         async with self.sessions() as session:
@@ -213,6 +221,7 @@ class RepositoryStore:
                         ]
                     )
                 )
+                .returning(RepositoryModel.id)
                 .values(
                     status=RepositoryStatus.FAILED.value,
                     last_error_code="OPERATION_INTERRUPTED",
@@ -220,5 +229,13 @@ class RepositoryStore:
                     updated_at=datetime.now(UTC),
                 )
             )
+            ids = list(result.scalars())
             await session.commit()
-            return result.rowcount
+        for identity in ids:
+            audit.emit(
+                "repository.recovery",
+                "interrupted",
+                repository_id=identity,
+                error_code="OPERATION_INTERRUPTED",
+            )
+        return len(ids)

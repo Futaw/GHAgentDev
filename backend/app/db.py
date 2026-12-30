@@ -13,7 +13,9 @@ from sqlalchemy.ext.asyncio import (
 
 class Database:
     def __init__(self, url: str) -> None:
-        self.engine: AsyncEngine = create_async_engine(url, pool_pre_ping=True)
+        self.engine: AsyncEngine = create_async_engine(
+            url, pool_pre_ping=True, hide_parameters=True
+        )
         if self.engine.dialect.name == "sqlite":
             # Disposable integration DBs must exercise the same FK/cascade contract.
             event.listen(

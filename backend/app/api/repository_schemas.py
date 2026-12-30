@@ -6,6 +6,8 @@ from uuid import UUID
 
 from pydantic import BaseModel, Field
 
+from backend.app.audit import safe_code
+from backend.app.public_errors import stored_detail
 from backend.app.repositories.models import RepositoryModel
 
 
@@ -47,8 +49,8 @@ class RepositoryResponse(BaseModel):
         error = None
         if model.last_error_code and model.last_error_message:
             error = RepositoryErrorResponse(
-                code=model.last_error_code,
-                message=model.last_error_message,
+                code=safe_code(model.last_error_code),
+                message=stored_detail(model.last_error_message, "repository"),
             )
         return cls(
             id=model.id,

@@ -60,6 +60,12 @@ async def create_viewer(
     job = await _service(request).create(repository_id, idempotency_key, payload.model_dump())
     response.headers["Location"] = f"/api/generation-jobs/{job.id}"
     response.headers["Retry-After"] = "2"
+    request.state.audit_ids = {
+        "job_id": job.id,
+        "repository_id": job.repository_id,
+        "viewer_id": job.viewer_id,
+        "operation_id": job.id,
+    }
     return GenerationJobResponse.from_model(job)
 
 
@@ -97,6 +103,12 @@ async def regenerate_viewer(
     job = await _service(request).regenerate(viewer_id, idempotency_key)
     response.headers["Location"] = f"/api/generation-jobs/{job.id}"
     response.headers["Retry-After"] = "2"
+    request.state.audit_ids = {
+        "job_id": job.id,
+        "repository_id": job.repository_id,
+        "viewer_id": job.viewer_id,
+        "operation_id": job.id,
+    }
     return GenerationJobResponse.from_model(job)
 
 
@@ -117,7 +129,13 @@ async def delete_viewer(request: Request, viewer_id: UUID) -> Response:
 
 @router.get("/generation-jobs/{job_id}", response_model=GenerationJobResponse)
 async def get_generation_job(request: Request, job_id: UUID) -> GenerationJobResponse:
-    return GenerationJobResponse.from_model(await _service(request).get_job(job_id))
+    job = await _service(request).get_job(job_id)
+    request.state.audit_ids = {
+        "operation_id": job.id,
+        "viewer_id": job.viewer_id,
+        "repository_id": job.repository_id,
+    }
+    return GenerationJobResponse.from_model(job)
 
 
 @router.get("/generation-jobs/{job_id}/events")
@@ -154,6 +172,12 @@ async def cancel_generation_job(
 ) -> GenerationJobResponse:
     job = await _service(request).cancel(job_id)
     response.status_code = 200 if job.status in {"completed", "failed", "cancelled"} else 202
+    request.state.audit_ids = {
+        "job_id": job.id,
+        "repository_id": job.repository_id,
+        "viewer_id": job.viewer_id,
+        "operation_id": job.id,
+    }
     return GenerationJobResponse.from_model(job)
 
 
@@ -170,4 +194,10 @@ async def retry_generation_job(
 ) -> GenerationJobResponse:
     job = await _service(request).retry(job_id, idempotency_key)
     response.headers["Location"] = f"/api/generation-jobs/{job.id}"
+    request.state.audit_ids = {
+        "job_id": job.id,
+        "repository_id": job.repository_id,
+        "viewer_id": job.viewer_id,
+        "operation_id": job.id,
+    }
     return GenerationJobResponse.from_model(job)

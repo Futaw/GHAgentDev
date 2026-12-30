@@ -1,17 +1,16 @@
 from __future__ import annotations
 
 import asyncio
-import logging
-import re
 from contextlib import asynccontextmanager
-from uuid import uuid4
 
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from sqlalchemy.exc import SQLAlchemyError
+from starlette.exceptions import HTTPException
 
+from backend.app import audit
 from backend.app.api.conversation_routes import router as conversation_router
 from backend.app.api.repository_routes import router as repository_router
 from backend.app.api.routes import router
@@ -25,7 +24,6 @@ from backend.app.codex import (
     CodexRpcError,
     CodexTimeoutError,
 )
-from backend.app.codex.client import rpc_trace_id
 from backend.app.conversations.errors import QaError
 from backend.app.conversations.runner import QaRunner
 from backend.app.conversations.service import ConversationService
@@ -46,6 +44,7 @@ from backend.app.generation.service import (
     ViewerNotFoundError,
 )
 from backend.app.generation.store import GenerationDatabaseEncodingError, GenerationStore
+from backend.app.public_errors import public_detail
 from backend.app.repositories import (
     DatabaseUnavailableError,
     RepositoryAlreadyRegisteredError,
@@ -68,12 +67,9 @@ from backend.app.sources.store import SourceStore
 from backend.app.streaming import StreamLimiter
 from backend.app.worker_guard import single_worker
 
-logger = logging.getLogger(__name__)
-
 
 def create_app(config: Settings | None = None, codex: CodexAppServer | None = None) -> FastAPI:
     app_settings = config or Settings()
-    logging.basicConfig(level=app_settings.log_level)
     codex_client = codex or CodexAppServer(app_settings)
     database = Database(app_settings.database_url)
     workspace = WorkspaceResolver(app_settings.workspace_root)
@@ -143,16 +139,30 @@ def create_app(config: Settings | None = None, codex: CodexAppServer | None = No
         if not recovery["blocked"]:
             await codex_client.start()
         try:
-            await repository_service.recover_interrupted()
-            await generation_service.recover_interrupted()
-            await conversation_store.recover_interrupted()
+            recovered_repos = await repository_service.recover_interrupted()
+            recovered_jobs = await generation_service.recover_interrupted()
+            recovered_turns = await conversation_store.recover_interrupted()
             await conversation_store.mark_recovery_unconfirmed(recovery["blocked"])
+            for identity in recovery["blocked"]:
+                audit.emit(
+                    "qa.recovery",
+                    "blocked",
+                    turn_id=identity,
+                    operation_id=identity,
+                    error_code="CLEANUP_UNCONFIRMED",
+                )
+            audit.emit(
+                "startup.interrupted_work",
+                "blocked" if recovery["blocked"] else "completed",
+                count=recovered_repos + recovered_jobs + recovered_turns,
+                error_code="CLEANUP_UNCONFIRMED" if recovery["blocked"] else None,
+            )
             if not recovery["blocked"]:
                 await generation_service.reconcile_refs()
             try:
                 await generation_store.cleanup_terminal(app_settings.generation_job_retention_days)
-            except SQLAlchemyError as exc:
-                logger.warning("Generation Job cleanup failed: %s", type(exc).__name__)
+            except SQLAlchemyError:
+                audit.emit("generation.cleanup", "failed", error_code="DATABASE_UNAVAILABLE")
             cleanup_task = asyncio.create_task(
                 _generation_cleanup_loop(generation_store, app_settings),
                 name="generation-job-cleanup",
@@ -183,9 +193,23 @@ def create_app(config: Settings | None = None, codex: CodexAppServer | None = No
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
-        with single_worker(workspace.root):
-            async with run_lifespan(app):
-                yield
+        with audit.protected_logging():
+            startup = audit.Operation("startup.recovery", {})
+            startup.record("started")
+            try:
+                with single_worker(workspace.root):
+                    async with run_lifespan(app):
+                        startup.finish(
+                            "completed" if not qa_runner.blocked else "blocked",
+                            error_code="CLEANUP_UNCONFIRMED" if qa_runner.blocked else None,
+                        )
+                        yield
+            except Exception:
+                if startup.finished:
+                    audit.emit("runtime.warning", "failed", error_code="TASK_FAILED")
+                else:
+                    startup.finish("failed", error_code="OPERATION_INTERRUPTED")
+                raise
 
     app = FastAPI(title="RepoSpec Viewer API", version="0.1.0", lifespan=lifespan)
     app.state.stream_limiter = StreamLimiter(app_settings.sse_max_connections)
@@ -195,6 +219,7 @@ def create_app(config: Settings | None = None, codex: CodexAppServer | None = No
         allow_credentials=False,
         allow_methods=["*"],
         allow_headers=["*"],
+        expose_headers=["X-Trace-ID"],
     )
     app.include_router(router)
     app.include_router(repository_router)
@@ -205,15 +230,20 @@ def create_app(config: Settings | None = None, codex: CodexAppServer | None = No
     @app.exception_handler(QaError)
     @app.exception_handler(SourceError)
     async def qa_error_handler(request: Request, exc: QaError) -> JSONResponse:
-        return _problem(request, exc.status, exc.code, exc.detail, exc.code, exc.retryable)
+        from backend.app.conversations.errors import ERRORS as qa_errors
+        from backend.app.sources.errors import ERRORS as source_errors
+
+        errors = qa_errors if isinstance(exc, QaError) else source_errors
+        if exc.code not in errors:
+            return _problem(
+                request, 500, "Request failed", "処理に失敗しました。", "INTERNAL_ERROR", False
+            )
+        status, detail, retryable = errors[exc.code]
+        return _problem(request, status, exc.code, detail, exc.code, retryable)
 
     @app.middleware("http")
     async def security_headers(request: Request, call_next):  # type: ignore[no-untyped-def]
-        context_token = rpc_trace_id.set(_trace_id(request))
-        try:
-            response = await call_next(request)
-        finally:
-            rpc_trace_id.reset(context_token)
+        response = await call_next(request)
         response.headers["Content-Security-Policy"] = (
             "default-src 'self'; script-src 'self'; style-src 'self'; "
             "img-src 'self' data:; connect-src 'self'; object-src 'none'; "
@@ -226,14 +256,17 @@ def create_app(config: Settings | None = None, codex: CodexAppServer | None = No
             response.headers["X-Content-Type-Options"] = "nosniff"
         return response
 
+    app.add_middleware(audit.AuditMiddleware)
+
     @app.exception_handler(GenerationSecurityError)
     async def generation_security_handler(
         request: Request, exc: GenerationSecurityError
     ) -> JSONResponse:
-        logger.warning(
-            "Generation safety inspection rejected trace_id=%s classification=%s",
-            _trace_id(request),
-            str(exc),
+        audit.emit(
+            "safety.check",
+            "failed",
+            error_code="CODEX_SANDBOX_UNSUPPORTED",
+            classification=exc.args[0] if exc.args else None,
         )
         return _problem(
             request,
@@ -248,7 +281,7 @@ def create_app(config: Settings | None = None, codex: CodexAppServer | None = No
     async def generation_database_encoding_handler(
         request: Request, exc: GenerationDatabaseEncodingError
     ) -> JSONResponse:
-        logger.warning("Generation database encoding unsupported trace_id=%s", _trace_id(request))
+        audit.emit("generation.error", "failed", error_code="DATABASE_ENCODING_UNSUPPORTED")
         return _problem(
             request,
             503,
@@ -262,18 +295,27 @@ def create_app(config: Settings | None = None, codex: CodexAppServer | None = No
     async def generation_disabled_handler(
         request: Request, exc: GenerationDisabledError
     ) -> JSONResponse:
-        return _problem(request, 503, "Generation disabled", str(exc), "GENERATION_DISABLED", False)
+        return _problem(
+            request, 503, "Generation disabled", public_detail(exc), "GENERATION_DISABLED", False
+        )
 
     @app.exception_handler(ViewerNotFoundError)
     async def viewer_not_found_handler(request: Request, exc: ViewerNotFoundError) -> JSONResponse:
-        return _problem(request, 404, "Viewer not found", str(exc), "VIEWER_NOT_FOUND", False)
+        return _problem(
+            request, 404, "Viewer not found", public_detail(exc), "VIEWER_NOT_FOUND", False
+        )
 
     @app.exception_handler(GenerationJobNotFoundError)
     async def generation_job_not_found_handler(
         request: Request, exc: GenerationJobNotFoundError
     ) -> JSONResponse:
         return _problem(
-            request, 404, "Generation job not found", str(exc), "GENERATION_JOB_NOT_FOUND", False
+            request,
+            404,
+            "Generation job not found",
+            public_detail(exc),
+            "GENERATION_JOB_NOT_FOUND",
+            False,
         )
 
     @app.exception_handler(GenerationAlreadyRunningError)
@@ -281,21 +323,31 @@ def create_app(config: Settings | None = None, codex: CodexAppServer | None = No
         request: Request, exc: GenerationAlreadyRunningError
     ) -> JSONResponse:
         return _problem(
-            request, 409, "Generation already running", str(exc), "GENERATION_ALREADY_RUNNING", True
+            request,
+            409,
+            "Generation already running",
+            public_detail(exc),
+            "GENERATION_ALREADY_RUNNING",
+            True,
         )
 
     @app.exception_handler(ViewerBusyError)
     async def viewer_busy_handler(request: Request, exc: ViewerBusyError) -> JSONResponse:
-        return _problem(request, 409, "Viewer busy", str(exc), "VIEWER_BUSY", True)
+        return _problem(request, 409, "Viewer busy", public_detail(exc), "VIEWER_BUSY", True)
 
     @app.exception_handler(ViewerChangedError)
     async def viewer_changed_handler(request: Request, exc: ViewerChangedError) -> JSONResponse:
-        return _problem(request, 409, "Viewer changed", str(exc), "VIEWER_CHANGED", True)
+        return _problem(request, 409, "Viewer changed", public_detail(exc), "VIEWER_CHANGED", True)
 
     @app.exception_handler(IdempotencyKeyReusedError)
     async def idempotency_handler(request: Request, exc: IdempotencyKeyReusedError) -> JSONResponse:
         return _problem(
-            request, 409, "Idempotency key reused", str(exc), "IDEMPOTENCY_KEY_REUSED", False
+            request,
+            409,
+            "Idempotency key reused",
+            public_detail(exc),
+            "IDEMPOTENCY_KEY_REUSED",
+            False,
         )
 
     @app.exception_handler(InvalidViewerOptionError)
@@ -303,20 +355,27 @@ def create_app(config: Settings | None = None, codex: CodexAppServer | None = No
         request: Request, exc: InvalidViewerOptionError
     ) -> JSONResponse:
         return _problem(
-            request, 422, "Invalid viewer option", str(exc), "INVALID_VIEWER_OPTION", False
+            request,
+            422,
+            "Invalid viewer option",
+            public_detail(exc),
+            "INVALID_VIEWER_OPTION",
+            False,
         )
 
     @app.exception_handler(ViewerDeleteError)
     async def viewer_delete_handler(request: Request, exc: ViewerDeleteError) -> JSONResponse:
         return _problem(
-            request, 500, "Viewer deletion failed", str(exc), "VIEWER_DELETE_FAILED", True
+            request, 500, "Viewer deletion failed", public_detail(exc), "VIEWER_DELETE_FAILED", True
         )
 
     @app.exception_handler(InvalidGitHubUrlError)
     async def invalid_github_url_handler(
         request: Request, exc: InvalidGitHubUrlError
     ) -> JSONResponse:
-        return _problem(request, 422, "Invalid GitHub URL", str(exc), "INVALID_GITHUB_URL", False)
+        return _problem(
+            request, 422, "Invalid GitHub URL", public_detail(exc), "INVALID_GITHUB_URL", False
+        )
 
     @app.exception_handler(RepositoryAlreadyRegisteredError)
     async def duplicate_repository_handler(
@@ -327,7 +386,7 @@ def create_app(config: Settings | None = None, codex: CodexAppServer | None = No
             request,
             409,
             "Repository already registered",
-            str(exc),
+            public_detail(exc),
             "REPOSITORY_ALREADY_REGISTERED",
             False,
             extra,
@@ -338,24 +397,30 @@ def create_app(config: Settings | None = None, codex: CodexAppServer | None = No
         request: Request, exc: RepositoryNotFoundError
     ) -> JSONResponse:
         return _problem(
-            request, 404, "Repository not found", str(exc), "REPOSITORY_NOT_FOUND", False
+            request, 404, "Repository not found", public_detail(exc), "REPOSITORY_NOT_FOUND", False
         )
 
     @app.exception_handler(RepositoryBusyError)
     async def repository_busy_handler(request: Request, exc: RepositoryBusyError) -> JSONResponse:
-        return _problem(request, 409, "Repository busy", str(exc), "REPOSITORY_BUSY", True)
+        return _problem(
+            request, 409, "Repository busy", public_detail(exc), "REPOSITORY_BUSY", True
+        )
 
     @app.exception_handler(RepositoryInUseError)
     async def repository_in_use_handler(
         request: Request, exc: RepositoryInUseError
     ) -> JSONResponse:
-        return _problem(request, 409, "Repository in use", str(exc), "REPOSITORY_IN_USE", False)
+        return _problem(
+            request, 409, "Repository in use", public_detail(exc), "REPOSITORY_IN_USE", False
+        )
 
     @app.exception_handler(RepositoryDeleteError)
     async def repository_delete_handler(
         request: Request, exc: RepositoryDeleteError
     ) -> JSONResponse:
-        return _problem(request, 500, "Repository deletion failed", str(exc), "DELETE_FAILED", True)
+        return _problem(
+            request, 500, "Repository deletion failed", public_detail(exc), "DELETE_FAILED", True
+        )
 
     @app.exception_handler(DatabaseUnavailableError)
     @app.exception_handler(SQLAlchemyError)
@@ -371,33 +436,33 @@ def create_app(config: Settings | None = None, codex: CodexAppServer | None = No
 
     @app.exception_handler(ChatNotFoundError)
     async def not_found_handler(request: Request, exc: ChatNotFoundError) -> JSONResponse:
-        return _problem(request, 404, "Resource not found", str(exc), "RESOURCE_NOT_FOUND", False)
+        return _problem(
+            request, 404, "Resource not found", public_detail(exc), "RESOURCE_NOT_FOUND", False
+        )
 
     @app.exception_handler(ChatLimitError)
     async def chat_limit_handler(request: Request, exc: ChatLimitError) -> JSONResponse:
-        return _problem(request, 429, "Chat limit", str(exc), "CHAT_LIMIT", True)
+        return _problem(request, 429, "Chat limit", public_detail(exc), "CHAT_LIMIT", True)
 
     @app.exception_handler(ChatConflictError)
     async def conflict_handler(request: Request, exc: ChatConflictError) -> JSONResponse:
-        return _problem(request, 409, "Turn already running", str(exc), "TURN_CONFLICT", True)
+        return _problem(
+            request, 409, "Turn already running", public_detail(exc), "TURN_CONFLICT", True
+        )
 
     @app.exception_handler(CodexConnectionError)
     async def unavailable_handler(request: Request, exc: CodexConnectionError) -> JSONResponse:
-        trace_id = _trace_id(request)
         reason = str(exc).lower()
         classification = (
             "process_exited"
             if any(word in reason for word in ("exited", "closed", "stopped"))
             else "unavailable"
         )
-        logger.warning(
-            "Codex chat operation failed",
-            extra={
-                "operation": _chat_operation(request),
-                "problem_code": "CODEX_UNAVAILABLE",
-                "trace_id": trace_id,
-                "classification": classification,
-            },
+        audit.emit(
+            "codex.connection",
+            "failed",
+            error_code="CODEX_UNAVAILABLE",
+            classification=classification,
         )
         return _problem(
             request,
@@ -410,17 +475,7 @@ def create_app(config: Settings | None = None, codex: CodexAppServer | None = No
 
     @app.exception_handler(CodexTimeoutError)
     async def timeout_handler(request: Request, exc: CodexTimeoutError) -> JSONResponse:
-        trace_id = _trace_id(request)
-        logger.warning(
-            "Codex chat operation timed out",
-            extra={
-                "operation": _chat_operation(request),
-                "problem_code": "CODEX_TIMEOUT",
-                "trace_id": trace_id,
-                "classification": "timeout",
-                "rpc_method": exc.method,
-            },
-        )
+        audit.emit("codex.rpc", "failed", error_code="CODEX_TIMEOUT", classification="timeout")
         return _problem(
             request,
             504,
@@ -439,6 +494,17 @@ def create_app(config: Settings | None = None, codex: CodexAppServer | None = No
             else "Codexで処理を開始できませんでした。しばらく待って再試行してください。"
         )
         return _problem(request, 502, "Codex request failed", detail, code, True)
+
+    @app.exception_handler(HTTPException)
+    async def http_error_handler(request: Request, exc: HTTPException) -> JSONResponse:
+        return _problem(
+            request,
+            exc.status_code,
+            "HTTP error",
+            "リクエストを処理できませんでした。",
+            "HTTP_ERROR",
+            False,
+        )
 
     @app.exception_handler(RequestValidationError)
     async def validation_error_handler(
@@ -462,8 +528,8 @@ async def _generation_cleanup_loop(store: GenerationStore, settings: Settings) -
         await asyncio.sleep(24 * 60 * 60)
         try:
             await store.cleanup_terminal(settings.generation_job_retention_days)
-        except SQLAlchemyError as exc:
-            logger.warning("Generation Job cleanup failed: %s", type(exc).__name__)
+        except SQLAlchemyError:
+            audit.emit("generation.cleanup", "failed", error_code="DATABASE_UNAVAILABLE")
 
 
 def _problem(
@@ -475,6 +541,7 @@ def _problem(
     retryable: bool,
     extra: dict[str, object] | None = None,
 ) -> JSONResponse:
+    request.state.audit_code = code
     trace_id = _trace_id(request)
     return JSONResponse(
         status_code=status_code,
@@ -493,23 +560,12 @@ def _problem(
 
 
 def _trace_id(request: Request) -> str:
-    trace_id = getattr(request.state, "trace_id", None)
-    if trace_id is None:
-        supplied = request.headers.get("X-Trace-ID", "")
-        trace_id = supplied if re.fullmatch(r"[A-Za-z0-9_-]{1,128}", supplied) else str(uuid4())
-        request.state.trace_id = trace_id
-    return trace_id
+    return request.state.trace_id
 
 
-def _chat_operation(request: Request) -> str:
-    path = request.url.path
-    if path == "/api/chat/sessions" and request.method == "POST":
-        return "chat.session.create"
-    if path.endswith("/messages") and request.method == "POST":
-        return "chat.message.send"
-    if path.endswith("/cancel") and request.method == "POST":
-        return "chat.turn.cancel"
-    return "chat.request"
-
-
-app = create_app()
+audit.protect_server_logs()
+try:
+    app = create_app()
+except Exception:
+    audit.emit("startup.recovery", "failed", error_code="INTERNAL_ERROR")
+    raise RuntimeError("Backend configuration unavailable") from None

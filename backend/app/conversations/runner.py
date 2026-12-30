@@ -3,11 +3,12 @@
 from __future__ import annotations
 
 import asyncio
-import logging
 import time
 from dataclasses import dataclass, field
 from uuid import UUID, uuid4
 
+from backend.app import audit
+from backend.app.audit import safe_code
 from backend.app.codex import CodexConnectionError, CodexRpcError, CodexTimeoutError
 from backend.app.codex.errors import classify_turn_error
 from backend.app.codex.process import ProcessCleanupError
@@ -22,10 +23,10 @@ from backend.app.conversations.prompt import (
 from backend.app.conversations.snapshot_ownership import SnapshotOwnership
 from backend.app.events import EventBuffer
 from backend.app.generation.security import GenerationSecurityError, ReadOnlyPreflight
+from backend.app.public_errors import stored_detail
 from backend.app.sources.errors import SourceError
 from backend.app.viewers.source_validation import SourceReferenceError, SourceReferenceValidator
 
-LOGGER = logging.getLogger(__name__)
 ALLOWED_ITEMS = {"userMessage", "agentMessage", "reasoning", "plan", "commandExecution"}
 TERMINAL = {"completed", "failed", "interrupted"}
 
@@ -306,11 +307,9 @@ class QaRunner:
                 if classify_turn_error({"message": str(exc)}) == "invalid_output_schema"
                 else "CODEX_TURN_FAILED"
             )
-        except Exception as exc:
+        except Exception:
             # Do not record provider output, prompts, paths, questions or source text.
-            LOGGER.warning(
-                "Q&A execution failed turn_id=%s classification=%s", identity, type(exc).__name__
-            )
+            audit.emit("qa.error", "failed", turn_id=identity, error_code="QA_FAILED")
         finally:
             # Shielded cleanup also runs during service shutdown while DB/client are alive.
             await asyncio.shield(
@@ -363,9 +362,9 @@ class QaRunner:
                     await self.codex.discard_connection()
                     await self.codex.wait_transport_cleanup()
                     stopped = True
-        except Exception as exc:
-            LOGGER.error(
-                "Q&A stop unconfirmed turn_id=%s classification=%s", identity, type(exc).__name__
+        except Exception:
+            audit.emit(
+                "qa.cleanup", "unconfirmed", turn_id=identity, error_code="CLEANUP_UNCONFIRMED"
             )
             stopped = False
         if not lease and self.snapshots.workspace.snapshot_path(identity).exists():
@@ -383,6 +382,8 @@ class QaRunner:
             # Safety violations beat cancellation. An ACK never proves interrupted completion.
             if capture and capture.failure == "CODEX_SANDBOX_UNSUPPORTED":
                 code = capture.failure
+            if code == "CODEX_SANDBOX_UNSUPPORTED":
+                audit.emit("safety.check", "failed", turn_id=identity, error_code=code)
             requested = await self.store.is_cancel_requested(identity)
             cancelled = bool(
                 stopped
@@ -406,8 +407,8 @@ class QaRunner:
                         identity,
                         "turn.failed",
                         error={
-                            "code": saved.error_code,
-                            "detail": saved.error_message,
+                            "code": safe_code(saved.error_code),
+                            "detail": stored_detail(saved.error_message, "qa"),
                             "retryable": saved.error_retryable,
                             "trace_id": str(identity),
                         },
@@ -417,12 +418,8 @@ class QaRunner:
         if lease and stopped:
             try:
                 await self.ownership.release(identity, lease)
-            except Exception as exc:
-                LOGGER.warning(
-                    "Q&A snapshot cleanup deferred turn_id=%s classification=%s",
-                    identity,
-                    type(exc).__name__,
-                )
+            except Exception:
+                audit.emit("qa.cleanup", "failed", turn_id=identity, error_code="CLEANUP_DEFERRED")
         elif not lease:
             # Successful extraction cleanup leaves no root; preparing evidence can be removed.
             path = self.snapshots.workspace.snapshot_path(identity)

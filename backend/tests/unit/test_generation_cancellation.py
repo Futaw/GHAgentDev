@@ -84,7 +84,7 @@ async def test_cancel_does_not_hide_unexpected_tool_or_unconfirmed_stop():
     runner.store.is_cancel_requested.assert_not_awaited()
 
 
-async def test_cancel_with_unconfirmed_stop_is_failed_not_cancelled(tmp_path, caplog):
+async def test_cancel_with_unconfirmed_stop_is_failed_not_cancelled(tmp_path, capsys):
     from backend.app.codex.process import ProcessCleanupError
     from backend.app.settings import Settings
 
@@ -119,4 +119,9 @@ async def test_cancel_with_unconfirmed_stop_is_failed_not_cancelled(tmp_path, ca
     events = await runner.event_buffer(job_id).wait_after(0, 0)
     assert "job.failed" in [event.event_type for event in events]
     assert "job.cancelled" not in [event.event_type for event in events]
-    assert "classification=ProcessCleanupError" in caplog.text
+    import json
+
+    assert any(
+        json.loads(line).get("classification") == "ProcessCleanupError"
+        for line in capsys.readouterr().out.splitlines()
+    )
